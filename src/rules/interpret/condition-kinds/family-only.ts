@@ -13,4 +13,6 @@ export const familyOnlyHandlers = {
   stagesComplete: no, stageIsCurrent: no, stageNoProgress: no,
   // The haradrim family's hook answers these.
   stageInPlayWholeRound: no, locationExploredThisRound: no, raisedThreatThisRound: no, temperature: no, threatAboveWillpower: no, everySeatHasAlly: no, orcsStage: no,
+  // The mordor family's hook answers this one (families/mordor/outnumber.ts).
+  controlsOutnumberStaging: no,
 } satisfies Partial<ConditionHandlers>;
