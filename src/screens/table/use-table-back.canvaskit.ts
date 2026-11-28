@@ -2,10 +2,12 @@
 // phone's by its own name) with the computer's shortcuts (src/ui/web/table-shortcuts.ts; docs/design-system-table.md, Pointer and keys). Where each key goes is
 // web/table-key-route.ts: Escape and Undo run the phone's handler as they are (Z only while Keyboard shortcuts is on), Space and 1 to 9 press a dock's buttons
 // (play/choice/dock/web/dock-slots.ts) or the quest advance screen's Progress, ? opens the shortcut list, and the arrows, Enter and the others act on the drawn hand
-// (play/canvas/web/hand-keys.ts).
+// (play/canvas/web/hand-keys.ts). It also gives the web a working Alert.alert (src/ui/web/alert.ts), which the table menu's Resign asks through.
 import { useEffect, useEffectEvent } from "react";
+import { Alert } from "react-native";
 
 import type { KeyInput } from "../../ui/key-shortcuts";
+import { webAlert } from "../../ui/web/alert";
 import { keyPrefs } from "../../ui/web/key-prefs";
 import { shortcutSheet } from "../../ui/web/shortcut-sheet-store";
 import { tableKey } from "../../ui/web/table-shortcuts";
@@ -18,6 +20,9 @@ import { routeKey, tableOpen } from "./web/table-key-route";
 import { useTableBack as usePhoneTableBack, type TableBackArgs } from "./use-table-back.ts";
 
 export type { TableBackArgs };
+
+// react-native-web's Alert.alert does nothing; the browser's boxes answer it here, once, when the table's module is first evaluated.
+Object.assign(Alert, { alert: webAlert(globalThis) });
 
 // The table's moment as the route reads it. The layers are the ones the phone's file builds for Back and Undo (use-table-back.ts, peel and undoByKey); this copy
 // cannot share them, since the phone's file stays as it is.
