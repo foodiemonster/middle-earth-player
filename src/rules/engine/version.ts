@@ -214,9 +214,15 @@ export const ENGINE_CHANGES: readonly EngineChange[] = [
   { version: 66, scenarios: "all", note: "An attachment you control, or another player controls, is a player card: an encounter attachment (a Condition on an enemy engaged with you, or on a hero) has no controller, so Shadow and When Revealed lines such as discard an attachment you control no longer choose it; and the One Ring passing to a new first player leaves such an attachment on the Ring-bearer without a controller." },
   { version: 67, scenarios: ["the-hunt-for-gollum", "the-oath", "road-to-rivendell", "beneath-the-sands", "the-wastes-of-eriador"], note: "While encounter card effects cannot be canceled (The Eaves of Mirkwood, Crebain, On Track, Nightfall), a Response that cancels a revealed encounter card, like Frodo Baggins's (141001), The Master Ring's (21009), Quick Ears's (10123) or The Door is Closed!'s (10092), is no longer offered." },
   { version: 68, scenarios: ["the-temple-of-doom", "under-the-ash-mountains"], note: "The cards of an eliminated player under his threat dial (Lost in the Dark) go to his discard pile when the side quest is defeated, as the rest of his cards do, instead of staying under it." },
+  {
+    version: 69,
+    scenarios: ["a-journey-to-rhosgobel", "a-shadow-of-the-past", "a-storm-on-cobas-haven", "across-the-ettenmoors", "attack-on-dol-guldur", "conflict-at-the-carrock", "deadmens-dike", "encounter-at-amon-din", "escape-from-dol-guldur", "flight-of-the-stormcaller", "fog-on-the-barrow-downs", "into-ithilien", "intruders-in-chetwood", "journey-along-the-anduin", "journey-up-the-anduin", "lost-in-mirkwood", "passage-through-mirkwood", "race-across-harad", "raid-on-the-grey-havens", "return-to-mirkwood", "road-to-rivendell", "roam-across-rhovanion", "shelobs-lair", "temple-of-the-deceived", "the-antlered-crown", "the-battle-of-five-armies", "the-black-gate-opens", "the-blood-of-gondor", "the-city-of-corsairs", "the-crossings-of-poros", "the-drowned-ruins", "the-dungeons-of-cirith-gurat", "the-fate-of-numenor", "the-fords-of-isen", "the-land-of-sorrow", "the-long-arm-of-mordor", "the-massing-at-osgiliath", "the-nin-in-eilph", "the-old-forest", "the-passage-of-the-marshes", "the-redhorn-gate", "the-road-to-isengard", "the-siege-of-annuminas", "the-siege-of-gondor", "the-stone-of-erech", "the-thing-in-the-depths", "the-treachery-of-rhudaur", "the-wastes-of-eriador", "the-woodland-realm", "trouble-in-tharbad"],
+    note: "An objective ally of a scenario, like Farin, Faramir, Mendor or Gríma, has encounter card effects, not player card effects: its damage reaches an enemy that is immune to player card effects, and a threat it raises is announced as an encounter card's.",
+  },
+  { version: 69, scenarios: ["danger-in-dorwinion"], note: "Bribes counts the Threat the explored location had in play, so City Forum's Threat for each resource counts." },
 ];
 
-export const ENGINE_VERSION = 68;
+export const ENGINE_VERSION = 69;
 
 /** The notes of the changes after `fromVersion`, up to the build's version, that can move a game of `scenarioId`. */
 export function changesReaching(scenarioId: string, fromVersion: number, changes: readonly EngineChange[] = ENGINE_CHANGES): readonly string[] {

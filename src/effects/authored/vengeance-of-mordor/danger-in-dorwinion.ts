@@ -42,6 +42,7 @@ export const AUTHORED_EFFECTS: readonly Effect[] = withCopies(
 
   // 21033 Bribes (Plot). +1 total Threat in the staging area for each resource here. Forced: when the active location is explored, the top X cards of each player's deck are discarded (X its Threat), then 1 resource is placed here for each event discarded.
   { id: "21033:constant:1", cardCode: "21033", lines: ["21033:A:1"], timing: "constant", instructions: [{ verb: "ModifyStat", stat: "moreStagingThreat", amount: { stat: "resources", of: "self" }, until: "whileSourceInPlay", target: "table" }] },
+  { id: "21033:constant:2", cardCode: "21033", lines: ["21033:A:2"], timing: "constant", instructions: [{ verb: "ModifyStat", stat: "notesExploredThreat", amount: 1, until: "whileSourceInPlay", target: "table" }] },
   { id: "21033:forced:1", cardCode: "21033", lines: ["21033:A:2"], timing: "forced", trigger: "activeExplored", instructions: [EACH_PLAYER([{ verb: "DiscardFromDeck", amount: { stat: "threat", of: "subject" } }]), { verb: "PlaceResourcePerDiscarded", cardType: "event", when: { kind: "thenResolves" } }] },
 
   // 21034 Submit or Die (Plot). Each non-unique enemy gets +1 Attack. Forced: after an enemy attacks and destroys a character it gets 1 damage token; with X (4 more than the players) the players lose.
@@ -53,7 +54,7 @@ export const AUTHORED_EFFECTS: readonly Effect[] = withCopies(
     timing: "forced",
     trigger: "characterDestroyedByAttack",
     subject: { type: "character", control: "any" },
-    instructions: [{ verb: "PlaceDamage", amount: 1, card: "self" }, { verb: "LoseGame", when: { kind: "not", condition: { kind: "less", left: { stat: "damage", of: "self" }, right: { players: true, plus: 4 } } } }],
+    instructions: [{ verb: "PlaceDamage", amount: 1, card: "self" }, { verb: "LoseGame", reason: "Submit or Die: the players lost as many characters to enemy attacks as the number of players plus 4", when: { kind: "not", condition: { kind: "less", left: { stat: "damage", of: "self" }, right: { players: true, plus: 4 } } } }],
   },
 
   // 21035 Sauron Worship (Plot). Enters play with 1 damage token; each player's threat elimination level is reduced by 1 for each damage token here (a player at the new level is eliminated at once); Forced: at the end of the round it gets 1 more.
