@@ -22,11 +22,21 @@ function cap(state: ScenarioState): number | null {
   return caps.length > 0 ? Math.min(...caps) : null;
 }
 
-// How much more progress the quest card can take now; Number.MAX_SAFE_INTEGER when nothing limits it.
+// Whether a cap bounds the main quest card only (`questProgressCapMain`, Torech Gorgor Patrol 22099:A:2): a current side quest takes its progress with no cap and none of it is counted.
+export function capMainOnly(state: ScenarioState): boolean {
+  return flagged(state, "table", "questProgressCapMain");
+}
+
+// How much more progress the main quest card can take now; Number.MAX_SAFE_INTEGER when nothing limits it.
 export function questRoom(state: ScenarioState): number {
   if (flagged(state, "table", "noQuestProgress")) return 0;
   const tally = questCapTally(state);
   return tally ? Math.max(0, tally.limit - tally.placed) : Number.MAX_SAFE_INTEGER;
+}
+
+// How much more progress a current side quest can take now: the room of the main quest card, except that a cap held for the main quest alone leaves a side quest free.
+export function sideQuestRoom(state: ScenarioState): number {
+  return capMainOnly(state) && !flagged(state, "table", "noQuestProgress") ? Number.MAX_SAFE_INTEGER : questRoom(state);
 }
 
 // The progress placed on the quest card this round against the cap in force, for the table's readout (Shelob's Lair stage 2B); null when nothing caps it.

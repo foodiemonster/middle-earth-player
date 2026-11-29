@@ -46,8 +46,8 @@ const VERBS = [
   // "Attach to the Easterling enemy with the lowest Defense without a copy of Fanaticism" (21060:A:2): of the cards the pick matches, the one with the lowest Defense as the table shows it becomes the picked card; the first player chooses among those tied (rr.first-player).
   // Nothing is picked when none matches.
   z.strictObject({ verb: z.literal("PickLowestDefense"), pick: pickSchema, ...when }),
-  // "Each player places the top 10 cards of his deck facedown under his threat dial (without looking at them)" (21065:A:1): the top `count` cards of the actor's deck lie facedown under the source, still his, in the order of his deck.
-  z.strictObject({ verb: z.literal("PutUnderDial"), count: z.number().int().positive(), ...when }),
+  // "Each player places the top 10 cards of his deck facedown under his threat dial (without looking at them)" (21065:A:1): the top `count` cards of the actor's deck lie facedown under the source, still his, in the order of his deck. `underCard` changes the render words only (Hideous Deeps 22101:A:1 says "under this card"); the engine holds the cards the same way.
+  z.strictObject({ verb: z.literal("PutUnderDial"), count: z.number().int().positive(), underCard: z.literal(true).optional(), ...when }),
   // "he discards the top card from under his threat dial" (21065:A:2): the top card the source holds under the actor's threat dial goes to his discard pile; with none under it nothing happens. The cards go back into their owners' decks, shuffled, when the source is defeated (the settle sweep, src/rules/families/mordor/dial.ts).
   z.strictObject({ verb: z.literal("DiscardUnderDial"), ...when }),
   // "he must discard those copies as well" (21084:B:1): after a DiscardFromDeck, the actor discards each card in his hand and each card he controls in play that has the title of a card that discard took from his deck.
@@ -72,6 +72,14 @@ const VERBS = [
   z.strictObject({ verb: z.literal("AdvanceChallengers"), ...when }),
   // The last instruction of a race stage's Forced effect, after its racing test and what a failed test does: the table hears `raceStageDone`, which The Challengers' Forced effect answers. The order is fixed by it: The Challengers cannot advance before the stage's test is made (vom.racing-x-tests-example).
   z.strictObject({ verb: z.literal("FinishRaceStage"), ...when }),
+  // "Each player with more than 40 cards in his deck discards cards from the top of his deck until he has 40 cards left" (22106:A:1): the actor discards from the top of his deck down to `count` cards; a deck of `count` or fewer is left as it is. A Setup verb.
+  verbFlags(z.strictObject({ verb: z.literal("TrimDeck"), count: z.number().int().positive(), ...when }), { setupRuns: "inForEachPlayer" }),
+  // "Search the encounter deck and discard pile for an encounter side quest and reveal it" (22107:A:1): the first player chooses one encounter side quest from the encounter deck and discard pile; it becomes the picked card, which RevealCard reveals. With none there, no card is picked.
+  verbFlags(z.strictObject({ verb: z.literal("PickSideQuestInEncounter"), ...when }), { runsInFrame: true }),
+  // "shuffle each facedown card under it into its owner's deck" (22101:A:2): each card facedown under the source goes back into its owner's deck, and each owner's deck is shuffled. A source that has left play (Hideous Deeps explored) still gives them back.
+  z.strictObject({ verb: z.literal("ShuffleUnderIntoDecks"), ...when }),
+  // "If a player has no cards left in his deck, he is eliminated from the game" (22106:B:2, 22107:B:2): the actor is eliminated when his own deck holds no card (rr.running-out-of-cards, rr.player-elimination).
+  z.strictObject({ verb: z.literal("EliminateIfDeckEmpty"), ...when }),
 ] as const;
 
 const TRIGGERS = [
@@ -128,6 +136,10 @@ const FLAGS = [
   // On The Wainriders and The Challengers: the lines the engine runs (22064:A:1, 22065:A:2); the record holds the flag so the line has an owner.
   "wainridersAdvance",
   "circuitEnds",
+  // On the table (22106:B:1, 22107:B:1): no event card's effect shuffles cards from a player's discard pile into a deck (families/mordor/deck.ts, called from families/deck/moves.ts shuffleDiscardIn).
+  "noEventShuffle",
+  // On the table, held with `questProgressCap` (22099:A:2): the cap bounds the progress on the main quest card only; a current side quest takes its progress with no cap and none of it is counted (families/caves/progress.ts, wilderland/night-quest.ts).
+  "questProgressCapMain",
   // On Wainrider Champion while The Challengers stand at The Wainriders' stage (22066:A:3): beside `engagedWithAll`, it says the enemy is considered engaged because of the race, which the table reads for the chip (src/play/readouts/haradrim/serpent.ts consideredSeats).
   "engagedWhileRacing",
 ] as const;

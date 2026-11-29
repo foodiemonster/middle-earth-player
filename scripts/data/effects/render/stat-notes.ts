@@ -31,6 +31,8 @@ export const FLAG_NOTES: Readonly<Record<string, string>> = {
   wainridersAdvance: " (the engine advances The Wainriders while the damage on its stage equals the stage's quest points, the excess going on the next stage)",
   engagedWhileRacing: " (while The Challengers stand at The Wainriders' stage, the card is considered engaged with each player: the table marks it and it adds no Threat)",
   circuitEnds: " (the engine ends the game at two circuits: The Challengers' wins it, The Wainriders' loses it)",
+  noEventShuffle: " (no event card's effect shuffles cards from a player's discard pile into a deck; a quest or encounter effect still does)",
+  questProgressCapMain: " (the progress cap of the table bounds the main quest card only; a current side quest takes its progress with no cap and none of it is counted)",
   noteThreatRaised: " (the table notes each player's raised threat until the end of that round, for the condition raisedThreatThisRound; the Setup sets it for the rest of the game)",
   raisedThreat: " (the player raised their threat; noted by the engine until the end of the round)",
   keptShadow: " (the shadow card stays faceup on its enemy past the end of the combat phase; noted by the engine)",

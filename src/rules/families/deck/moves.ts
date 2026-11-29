@@ -6,6 +6,7 @@
 import type { Instruction } from "../../../catalog/boundary.ts";
 
 import { frameScope, refCard, resolveAmount } from "../../interpret/amounts.ts";
+import { currentCause, UNATTRIBUTED } from "../../core/cause.ts";
 import type { EngineStep } from "../../core/intents.ts";
 import type { ReduceContext } from "../../interpret/interpret.ts";
 import { releaseAttachments } from "../../core/keywords.ts";
@@ -15,6 +16,7 @@ import { isPlayerType, printedOf } from "../../core/printed.ts";
 import { queueEvent } from "../../windows/queue.ts";
 import { announceAllyLeft } from "../../core/ally-left.ts";
 import { discardLockedFor } from "../angmar/lock.ts";
+import { eventShuffleBarred } from "../mordor/event-shuffle.ts";
 import { announceTopDiscard } from "./pressure.ts";
 import { markShort } from "../../interpret/effect-verbs.ts";
 import { shuffleIds } from "../../core/seed.ts";
@@ -128,7 +130,7 @@ export function swapPicked(state: ScenarioState): ScenarioState {
 
 // ShuffleDiscardIntoDeck: the player's discard pile goes into their deck, which is shuffled.
 export function shuffleDiscardIn(state: ScenarioState, instruction: Verb<"ShuffleDiscardIntoDeck">, focus: Focus, ctx: ReduceContext): ScenarioState {
-  if (discardLockedFor(state, focus.sourceId, ctx)) return state;
+  if (discardLockedFor(state, focus.sourceId, ctx) || eventShuffleBarred(state, focus.sourceId, ctx)) return state;
   const seat = instruction.who === "picked" ? seatOf(lastPicked(state)) : focus.seat;
   if (seat == null || !state.seats[seat]) return state;
   let next = state;
@@ -160,12 +162,13 @@ export function shuffleHandIn(state: ScenarioState, focus: Focus, keepPicked = f
 
 // DiscardFromDeck: the top cards of the actor's deck go to the discard pile, announced; they are the cards the effect looked
 // at, and `count` sets X to how many of them match and picks the first one that does.
-export function discardFromDeck(state: ScenarioState, instruction: Verb<"DiscardFromDeck">, focus: Focus, ctx: ReduceContext): ScenarioState {
+export function discardFromDeck(state: ScenarioState, instruction: Verb<"DiscardFromDeck">, focus: Focus, ctx: ReduceContext, steps?: EngineStep[]): ScenarioState {
   const scope = frameScope(state, focus.seat, focus.sourceId);
   const amount = resolveAmount(state, instruction.amount, scope, ctx);
   const floor = instruction.costAtLeast == null ? null : resolveAmount(state, instruction.costAtLeast, scope, ctx);
   let next = instruction.shuffle ? shuffleSeatDeck(state, focus.seat) : state;
   const top = (next.seats[focus.seat]?.deck ?? []).slice(0, Math.max(0, amount));
+  if (instruction.announce === true && steps && top.length > 0) steps.push({ kind: "deckDiscard", seat: focus.seat, count: top.length, cause: currentCause(steps, UNATTRIBUTED) });
   for (const id of top) next = queueEvent(moveCard(next, id, { zone: "discard", seat: focus.seat }), { trigger: "discardedFromDeck", seat: focus.seat, cardId: id });
   next = announceTopDiscard(patchData(next, { looked: top, discardedFromDecks: [...(effectData(next)?.discardedFromDecks ?? []), ...top] }), focus.seat, top.length, ctx);
   // A deck of fewer cards than the discard names stops it short, so the text after "then" is not attempted (the `thenResolves` condition, rr.then).

@@ -209,6 +209,8 @@ export function TableTopBar({ threats, acting, viewed, life, burdenDeck, tokens 
                     ringMark={holding?.mark}
                     warn={hand?.warn}
                     note={hand?.note}
+                    short={hand?.short}
+                    captionDanger={hand?.captionDanger === true}
                     notch={hand?.notch}
                     onPress={() => onThreat(threat.seat)}
                   />
