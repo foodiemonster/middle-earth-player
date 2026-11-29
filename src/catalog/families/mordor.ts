@@ -80,6 +80,14 @@ const VERBS = [
   z.strictObject({ verb: z.literal("ShuffleUnderIntoDecks"), ...when }),
   // "If a player has no cards left in his deck, he is eliminated from the game" (22106:B:2, 22107:B:2): the actor is eliminated when his own deck holds no card (rr.running-out-of-cards, rr.player-elimination).
   z.strictObject({ verb: z.literal("EliminateIfDeckEmpty"), ...when }),
+  // "Attach a random Captive objective-ally to each Camp location as a guarded objective" (22135:A:1): for each Camp in the staging area, in code order, the first player draws one set-aside card with one of the codes by the game seed, without looking (docs/scenarios/vengeance-of-mordor/the-land-of-sorrow.md, Readings). It lies faceup in the staging area, controlled by nobody, and the Camp is attached to it as its guard (rr.guarded). A Setup verb.
+  verbFlags(z.strictObject({ verb: z.literal("AttachRandomCaptives"), codes: z.array(z.string().min(1)).min(1), ...when }), { setupRuns: "top" }),
+  // "Place one random Warden enemy faceup (but not in play) under each Camp location" (22135:A:1): the same draw for each Camp, in code order; the enemy lies faceup under the Camp, out of play. A Setup verb.
+  verbFlags(z.strictObject({ verb: z.literal("PlaceWardensUnderCamps"), codes: z.array(z.string().min(1)).min(1), ...when }), { setupRuns: "top" }),
+  // "Add the enemy under it to the staging area" (22121:A:1, 22123:A:1), "the enemy under it engages the first player" (22122:A:1): the enemy under the source Camp enters play, not revealed, in the staging area (`staging`) or engaged with the first player (`engaged`), and becomes the picked card the lines that follow name. Nothing happens with none under it.
+  z.strictObject({ verb: z.literal("ReleaseWarden"), to: z.enum(["staging", "engaged"]), ...when }),
+  // "The first player gains control of the objective ally it was guarding" (22121:A:2, 22122:A:2, 22123:A:2): the objective-ally the source Camp guards joins the first player's play area, faceup and ready; the Camp guards nothing after. Nothing happens when it guards none.
+  z.strictObject({ verb: z.literal("FreeCampCaptive"), ...when }),
 ] as const;
 
 const TRIGGERS = [
@@ -142,6 +150,8 @@ const FLAGS = [
   "questProgressCapMain",
   // On Wainrider Champion while The Challengers stand at The Wainriders' stage (22066:A:3): beside `engagedWithAll`, it says the enemy is considered engaged because of the race, which the table reads for the chip (src/play/readouts/haradrim/serpent.ts consideredSeats).
   "engagedWhileRacing",
+  // On a Captive objective-ally that a Camp guards, held from the Camp (AttachRandomCaptives, engine use): the Camp's Forced effect when it is explored frees the Captive that holds it from that Camp, though the Camp is in the victory display by then (src/rules/families/mordor/camps.ts).
+  "campCaptive",
 ] as const;
 
 export const manifest = { name: "mordor", verbs: VERBS, triggers: TRIGGERS, flags: FLAGS } as const satisfies CatalogFamily;
