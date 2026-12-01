@@ -6,7 +6,8 @@ import { Pressable, View } from "react-native";
 
 import { TextButton, ToggleChip } from "../kit/chrome";
 import { CountStepper } from "../kit/count-stepper";
-import { announceDraftChange, changeDraftCount, draftAddRefused, targetPicks, type DraftPicks, type DraftPile, type TitleLookup } from "./draft";
+import { MARK_HEIGHT, MoveMark } from "./move-mark";
+import { announceDraftChange, changeDraftCount, draftAddRefused, draftMoveRefused, targetPicks, type DraftAdd, type DraftPicks, type DraftPile, type TitleLookup } from "./draft";
 import type { DeckSectionRow } from "./status";
 import { NOT_OWNED } from "../collection/view";
 import { CardThumb, useCardPreview } from "../images/picture";
@@ -84,6 +85,11 @@ export function sideRows(cards: readonly EditorCard[], cols: number, note: strin
   return [...head, ...gridRows(sorted.map((card) => ({ kind: "card" as const, key: `side-${card.code}`, card })), cols)];
 }
 
+// What the draft's functions take of an editor card.
+function draftAddOf(card: EditorCard): DraftAdd {
+  return { code: card.code, name: card.name, typeCode: card.typeCode ?? "", deckLimit: card.deckLimit };
+}
+
 /**
  * The cards among `deckCards` whose + would be refused: the title (any printing) is at its copy limit in the card's pile. Worked out
  * once per change of the deck, keyed `pile:code`.
@@ -92,7 +98,7 @@ export function refusedCodes(picks: DraftPicks, deckCards: readonly EditorCard[]
   const out = new Set<string>();
   for (const card of deckCards) {
     const held = targetPicks(picks, card.pile);
-    if (draftAddRefused(held, { code: card.code, name: card.name, typeCode: card.typeCode ?? "", deckLimit: card.deckLimit }, lookup, card.pile)) out.add(refusedKey(card));
+    if (draftAddRefused(held, draftAddOf(card), lookup, card.pile)) out.add(refusedKey(card));
   }
   return out;
 }
@@ -100,6 +106,24 @@ export function refusedCodes(picks: DraftPicks, deckCards: readonly EditorCard[]
 /** A card's key in refusedCodes: its pile and code, so a card in both piles is asked about in each. */
 export function refusedKey(card: Pick<EditorCard, "pile" | "code">): string {
   return `${card.pile}:${card.code}`;
+}
+
+/**
+ * The cards among `deckCards` whose move mark would be refused: the other pile holds the title's copy limit. Keyed like refusedCodes.
+ * A hero or a contract has no mark (`hasMoveMark`), so it is not asked.
+ */
+export function moveRefusedCodes(picks: DraftPicks, deckCards: readonly EditorCard[], lookup: TitleLookup): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const card of deckCards) {
+    if (!hasMoveMark(card)) continue;
+    if (draftMoveRefused(picks, draftAddOf(card), card.pile, lookup)) out.add(refusedKey(card));
+  }
+  return out;
+}
+
+/** Whether a card has a move mark: a side deck holds no hero and no contract, so those in the deck have none. */
+export function hasMoveMark(card: Pick<EditorCard, "pile" | "typeCode">): boolean {
+  return card.pile === "side" || (card.typeCode !== "hero" && card.typeCode !== "contract");
 }
 
 type DeckCardCellProps = {
@@ -111,6 +135,8 @@ type DeckCardCellProps = {
   unowned?: boolean;
   // Whether + would be refused: the title (any printing) is at its copy limit.
   full: boolean;
+  // Whether the move mark would be refused: the other pile holds the title's copy limit.
+  moveFull?: boolean;
   lookup: TitleLookup;
   onPreview: (code: string, name: string, source: PictureSource | null) => void;
 };
@@ -122,6 +148,7 @@ function sameCell(left: DeckCardCellProps, right: DeckCardCellProps): boolean {
   return (
     left.width === right.width &&
     left.full === right.full &&
+    (left.moveFull ?? false) === (right.moveFull ?? false) &&
     (left.loss ?? null) === (right.loss ?? null) &&
     (left.unowned ?? false) === (right.unowned ?? false) &&
     left.lookup === right.lookup &&
@@ -143,7 +170,7 @@ function sameCell(left: DeckCardCellProps, right: DeckCardCellProps): boolean {
  * One card of the deck in the grid: its picture, a second card peeking out behind it when the deck holds more than one copy, and the
  * − count + stepper overlapping its foot. A tap opens the card, a long press shows it large.
  */
-export const DeckCardCell = memo(function DeckCardCell({ card, width, full, lookup, onPreview, loss = null, unowned = false }: DeckCardCellProps) {
+export const DeckCardCell = memo(function DeckCardCell({ card, width, full, lookup, onPreview, loss = null, unowned = false, moveFull = false }: DeckCardCellProps) {
   const router = useRouter();
   const palette = usePalette();
   const t = useTableTokens();
@@ -151,6 +178,7 @@ export const DeckCardCell = memo(function DeckCardCell({ card, width, full, look
   const picture = useCardPreview(card.code, card.imagesrc);
   const height = Math.round(width * 1.4);
   const side = card.pile === "side";
+  const marked = hasMoveMark(card);
   return (
     <View style={{ width, marginBottom: 30 * s }}>
       {card.count > 1 ? <View pointerEvents="none" style={{ position: "absolute", left: 4 * s, top: 4 * s, width, height, borderRadius: cardCorner(width, height), backgroundColor: palette.raised, boxShadow: dropShadowOf(t, 4, 10, 0.8) }} /> : null}
@@ -169,7 +197,7 @@ export const DeckCardCell = memo(function DeckCardCell({ card, width, full, look
           <View style={{ width, height, borderRadius: cardCorner(width, height), overflow: "hidden", opacity: pressed ? 0.8 : 1, backgroundColor: palette.raised, boxShadow: dropShadowOf(t, 8, 18, 0.85) }}>
             <CardThumb code={card.code} imagesrc={card.imagesrc} width={width} height={height} />
             {loss || unowned ? (
-              <View className="absolute left-1 right-1 rounded-control px-1 py-0.5" style={{ top: 4 * s, backgroundColor: withAlphaHex(palette.night, 0.82) }}>
+              <View className="absolute left-1 right-1 rounded-control px-1 py-0.5" style={{ top: (marked ? MARK_HEIGHT + 8 : 4) * s, backgroundColor: withAlphaHex(palette.night, 0.82) }}>
                 <Text className={`text-center text-micro ${unowned ? "text-moon" : "text-muted"}`} numberOfLines={1}>
                   {unowned ? NOT_OWNED : loss}
                 </Text>
@@ -178,6 +206,7 @@ export const DeckCardCell = memo(function DeckCardCell({ card, width, full, look
           </View>
         )}
       </Pressable>
+      {marked ? <MoveMark add={draftAddOf(card)} pile={card.pile} count={card.count} full={moveFull} lookup={lookup} /> : null}
       <View className="absolute left-0 right-0 items-center" style={{ top: height - 22 * s }}>
         <CountStepper
           code={card.code}

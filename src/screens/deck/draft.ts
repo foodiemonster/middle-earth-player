@@ -235,31 +235,46 @@ export function removeDraftHero(code: string, name: string = code): DraftChange 
   return { ok: true, text: `Removed ${name}`, before };
 }
 
+// "Not in the side deck." / "Not in this deck.": the card is not in the pile a change takes a copy from.
+function notInPile(pile: DraftPile): string {
+  return pile === "side" ? "Not in the side deck." : "Not in this deck.";
+}
+
+// The cards of the pile `pile` of the draft.
+function pileOf(pile: DraftPile): DraftCard[] {
+  return pile === "side" ? draft.side : draft.cards;
+}
+
+// A pile with one more copy of `code`, or one fewer (the last copy leaves it).
+function withOneMore(pile: readonly DraftCard[], code: string): DraftCard[] {
+  const found = pile.find((card) => card.code === code);
+  return found ? pile.map((card) => (card.code === code ? { code, count: found.count + 1 } : card)) : [...pile, { code, count: 1 }];
+}
+
+function withOneFewer(pile: readonly DraftCard[], code: string): DraftCard[] {
+  return pile.flatMap((card) => (card.code !== code ? [card] : card.count <= 1 ? [] : [{ code, count: card.count - 1 }]));
+}
+
 /**
  * One copy more or one fewer, in the deck or its side deck (`pile`). A copy past the title's copy limit (rr.deckbuilding) is refused
  * and not added; the side deck's copies are counted on their own.
  */
 export function changeDraftCount(code: string, name: string, deckLimit: number | null, delta: -1 | 1, lookup?: TitleLookup, pile: DraftPile = "deck"): DraftChange {
-  const held = pile === "side" ? draft.side : draft.cards;
+  const held = pileOf(pile);
   const current = held.find((card) => card.code === code);
-  const count = current?.count ?? 0;
   const before = picks(draft);
   const title = titleCopies({ cards: held }, { code, name, deckLimit }, lookup);
   const where = pile === "side" ? " in the side deck" : "";
   if (delta < 0) {
-    if (!current) return refused(name, pile === "side" ? "Not in the side deck." : "Not in this deck.");
-    const next = count <= 1 ? held.filter((card) => card.code !== code) : held.map((card) => (
-      card.code === code ? { code, count: count - 1 } : card
-    ));
+    if (!current) return refused(name, notInPile(pile));
+    const next = withOneFewer(held, code);
     update(pile === "side" ? { ...draft, side: next } : { ...draft, cards: next });
     const left = title.count - 1;
     return { ok: true, text: left === 0 ? `Removed ${name}${pile === "side" ? " from the side deck" : ""}` : `Removed a copy of ${name}${where} · ${copiesLine(left, title.deckLimit)}`, before };
   }
   const rule = copyCapRule(title.count + 1, title.deckLimit);
   if (rule) return refused(name, rule);
-  const next = current
-    ? held.map((card) => (card.code === code ? { code, count: count + 1 } : card))
-    : [...held, { code, count: 1 }];
+  const next = withOneMore(held, code);
   update(pile === "side" ? { ...draft, side: next } : { ...draft, cards: next });
   return { ok: true, text: `Added ${name}${pile === "side" ? " to the side deck" : ""} · ${copiesLine(title.count + 1, title.deckLimit)}`, before };
 }
@@ -282,6 +297,42 @@ export function addDraftCard(card: DraftAdd, lookup?: TitleLookup): DraftChange 
     return { ok: true, text: `Added ${card.name} · hero ${draft.heroes.length} of ${limit}`, before };
   }
   return changeDraftCount(card.code, card.name, card.deckLimit, 1, lookup);
+}
+
+// Why one copy cannot move out of `from`, or null: a hero or a contract is not a side deck card, and the other pile may hold the
+// title's copy limit (rr.deckbuilding, counted by title across printings) already.
+function moveRefusal(current: Pick<DraftPicks, "cards" | "side">, card: DraftAdd, from: DraftPile, lookup?: TitleLookup): string | null {
+  const barred = from === "deck" ? sideRefusal(card.typeCode) : null;
+  if (barred) return barred;
+  const title = titleCopies({ cards: from === "deck" ? current.side : current.cards }, card, lookup);
+  const cap = copyCapRule(title.count + 1, title.deckLimit);
+  // "At most three copies." names the pile that is full: "At most three copies in the deck."
+  return cap && `${cap.replace(/\.$/, "")} in ${from === "side" ? "the deck" : "the side deck"}.`;
+}
+
+/** Whether moving one copy of this card out of `from` would be refused (moveDraftCard says why). */
+export function draftMoveRefused(current: Pick<DraftPicks, "cards" | "side">, card: DraftAdd, from: DraftPile, lookup?: TitleLookup): boolean {
+  return moveRefusal(current, card, from, lookup) !== null;
+}
+
+/**
+ * Moves one copy of a card from the pile `from` to the other one in a single change, so Undo puts both piles back. The last copy
+ * leaves its pile. Refused, with nothing moved, when the card is not in `from` or moveRefusal says no.
+ */
+export function moveDraftCard(card: DraftAdd, from: DraftPile, lookup?: TitleLookup): DraftChange {
+  const source = pileOf(from);
+  const target = pileOf(from === "side" ? "deck" : "side");
+  if (!source.some((entry) => entry.code === card.code)) return refused(card.name, notInPile(from));
+  const rule = moveRefusal(draft, card, from, lookup);
+  if (rule) return refused(card.name, rule);
+  const before = picks(draft);
+  const nextSource = withOneFewer(source, card.code);
+  const nextTarget = withOneMore(target, card.code);
+  update(from === "deck" ? { ...draft, cards: nextSource, side: nextTarget } : { ...draft, cards: nextTarget, side: nextSource });
+  const left = titleCopies({ cards: source }, card, lookup).count - 1;
+  const where = from === "deck" ? "the deck" : "the side deck";
+  const to = from === "deck" ? "the side deck" : "the deck";
+  return { ok: true, text: `Moved ${card.name} to ${to} · ${left === 0 ? "none" : left} left in ${where}`, before };
 }
 
 /** Says what a tap did at the foot of the screen, with Undo for a change. A refusal is a danger sentence. */
