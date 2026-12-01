@@ -28,7 +28,8 @@ import { beldisUsed, cappedTally } from "./wilderland.ts";
 // word under the name that tells a kind apart (an encounter card of the pool), `copies` the copies of such a card the pool holds.
 // `held`: a burden among the Hazard cards that this Resolution has already earned for the pool, so choosing it adds nothing.
 // `says`: the sentence above Confirm for this tile, where the choice words it itself (The Two Towers' options and heroes).
-export type ResolutionTile = { optionId: string; code: string | null; name: string; hero: string | null; label: string; wide?: true; tag?: string; copies?: number; held?: true; says?: string; loses?: true };
+// `heroCode` is the hero a card goes on (the card preview shows it after the card).
+export type ResolutionTile = { optionId: string; code: string | null; name: string; hero: string | null; heroCode?: string; label: string; wide?: true; tag?: string; copies?: number; held?: true; says?: string; loses?: true };
 
 // The decline of an optional choice: the reducer's `skip` option, with its words ("No boon").
 export type ResolutionDecline = { optionId: string; label: string };
@@ -94,6 +95,8 @@ export type ResolutionView =
       beldis?: readonly string[];
       // What The Two Towers' Resolution records: the threat penalties, the hero who returned, the heroes removed, the enemies under The Black Gate.
       notes?: readonly string[];
+      // The cards the notes name.
+      noteCodes?: readonly string[];
       // How the saga ended, when this Resolution decided it (Mount Doom's ChooseOption): the Resolution screen words the campaign's end from it.
       campaignEnd?: CampaignEnd;
     };
@@ -149,7 +152,13 @@ export function resolutionView(state: ScenarioState, world: World, logged: reado
     // The tally the log will hold: the copies are capped at what one collection holds (applyResolution).
     const changes = poolChanges(state, settled.encounterPool ? cappedTally(settled.encounterPool, world.copies) : undefined);
     const gone = [...changes.removed, ...(settled.poolRemoved ?? []).map((item) => item.code)];
-    const notes = [...twoTowersNotes(settled, state.seatCount, (code) => nameOf(world, code)), ...angmarAwakenedNotes(settled, (code) => nameOf(world, code))];
+    // The cards the notes name, kept so the screen can link them (settledCodes).
+    const named = new Set<string>();
+    const noted = (code: string) => {
+      named.add(code);
+      return nameOf(world, code);
+    };
+    const notes = [...twoTowersNotes(settled, state.seatCount, noted), ...angmarAwakenedNotes(settled, noted)];
     return {
       kind: "settled",
       ...(endedInDefeat(state) ? { ended: true as const } : {}),
@@ -158,7 +167,7 @@ export function resolutionView(state: ScenarioState, world: World, logged: reado
       ...(changes.added.length > 0 ? { poolAdded: changes.added } : {}),
       ...(gone.length > 0 ? { poolRemoved: gone } : {}),
       ...beldisBoxes(state, logged),
-      ...(notes.length > 0 ? { notes } : {}),
+      ...(notes.length > 0 ? { notes, ...(named.size > 0 ? { noteCodes: [...named] } : {}) } : {}),
       ...(settled.campaignEnd ? { campaignEnd: settled.campaignEnd } : {}),
       earned: settled.earned.map((item) => ({ code: item.code, hero: item.to === "hero" ? item.hero : null, seat: item.seat })),
       fallen: [...settled.fallen],
@@ -231,7 +240,7 @@ export function resolutionView(state: ScenarioState, world: World, logged: reado
     const heroName = heroCode ? nameOf(world, heroCode) : null;
     // A card for a player (a boon ally, or Recurring Nightmare) joins that player's pool or deck, not the hero that names them: "Turayn for Player 1", the card alone in a solo game.
     if (instruction.verb === "BoonAllyOrLogLine" || (instruction.verb === "ChooseCards" && instruction.to === "player")) return [{ optionId: intent.optionId, code, name, hero: heroName, label: state.seatCount > 1 && hero?.controller != null ? `${name} for Player ${hero.controller + 1}` : name }];
-    return [{ optionId: intent.optionId, code, name, hero: heroName, label: heroName ? `${name} on ${heroName}` : name }];
+    return [{ optionId: intent.optionId, code, name, hero: heroName, ...(heroCode ? { heroCode } : {}), label: heroName ? `${name} on ${heroName}` : name }];
   });
   // The King's Quest (12170:B:3) says "the first player chooses either Threat to Wilderland or Dagnir's Spawn". Fellowship's 142060:B:2 says the same of its burdens; its words stay as they were.
   // Gundabad Hunter or Gundabad Stalker (12189:B:5): the first player chooses the one burden for the group (the record's `only`).
@@ -422,6 +431,14 @@ function cardWords(world: World, card: SettledCard): string {
 /** What the settled screen says in place of the sentence when the scenario was cleared before: "won", or "played" for an end (`view.ended`). */
 export function replayedSentence(view: Extract<ResolutionView, { kind: "settled" }>): string {
   return `You have ${view.ended === true ? "played" : "won"} this scenario before. Nothing is granted a second time.`;
+}
+
+/** Every card the settled sentence names (settledSentence), each code once: the screen links them to the card preview. */
+export function settledCodes(view: Extract<ResolutionView, { kind: "settled" }>): readonly string[] {
+  const earned = view.earned.flatMap((card) => (card.hero ? [card.code, card.hero] : [card.code]));
+  const carried = (view.carried ?? []).map((card) => card.code);
+  const rest = [view.used, view.fallen, view.captives, view.prisoner ? [view.prisoner] : [], view.treasures, view.poolAdded, view.poolRemoved, carried, view.noteCodes];
+  return [...new Set([...earned, ...rest.flatMap((codes) => codes ?? [])])];
 }
 
 /** The sentence above the final Confirm: what the log will hold (a boon on its hero), and the scenario that unlocks, or that the campaign is complete
