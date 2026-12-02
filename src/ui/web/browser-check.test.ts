@@ -1,7 +1,7 @@
 // Which browsers the web app opens in, sends to their own browser, or cannot run in (browser-check.ts). The user agents are the ones the browsers send.
 import { describe, expect, it } from "vitest";
 
-import { inAppName, judge, lacking, needsHomeScreenSteps, type BrowserFacts } from "./browser-check.ts";
+import { inAppName, judge, lacking, needsAndroidNotice, needsHomeScreenSteps, type BrowserFacts } from "./browser-check.ts";
 
 const CAPABLE = { isolated: true, sharedMemory: true, workers: true, wasm: true, storage: true, standalone: false, platform: "", touchPoints: 0 };
 const facts = (userAgent: string, over: Partial<BrowserFacts> = {}): BrowserFacts => ({ ...CAPABLE, userAgent, ...over });
@@ -11,6 +11,10 @@ const IPHONE_HOME_SCREEN = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS 
 const IPAD_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
 const IPHONE_CHROME = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.153 Mobile/15E148 Safari/604.1";
 const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+const SAMSUNG_ANDROID = "Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36";
+// An Android tablet that asks for the desktop site: no "Android" anywhere (developer.chrome.com/blog/desktop-mode), and navigator.platform is "Linux x86_64" on Android Chrome too.
+const ANDROID_TABLET_DESKTOP_SITE = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+const CHROMEOS = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const DESKTOP_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const DESKTOP_EDGE = `${DESKTOP_CHROME} Edg/126.0.0.0`;
 const DESKTOP_FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0";
@@ -110,5 +114,36 @@ describe("needsHomeScreenSteps", () => {
     expect(needsHomeScreenSteps(judge(facts(ANDROID_CHROME)))).toBe(false);
     expect(needsHomeScreenSteps(judge(facts(DESKTOP_FIREFOX)))).toBe(false);
     expect(needsHomeScreenSteps(judge(facts(IPHONE_SAFARI, { isolated: false })))).toBe(false);
+  });
+});
+
+describe("needsAndroidNotice", () => {
+  it("is every browser that runs the app on Android, in a tab or installed", () => {
+    expect(needsAndroidNotice(judge(facts(ANDROID_CHROME)))).toBe(true);
+    expect(needsAndroidNotice(judge(facts(ANDROID_CHROME, { standalone: true })))).toBe(true);
+    expect(needsAndroidNotice(judge(facts(`${ANDROID_CHROME} Edg/126.0.0.0`)))).toBe(true);
+  });
+
+  it("names Chrome only for Chrome: Samsung Internet carries Chrome's mark and its own", () => {
+    expect(judge(facts(ANDROID_CHROME))).toMatchObject({ browser: "chrome" });
+    expect(judge(facts(SAMSUNG_ANDROID))).toMatchObject({ browser: "samsung", system: "android" });
+    expect(judge(facts(`${ANDROID_CHROME} Vivaldi/6.8`))).toMatchObject({ browser: "other" });
+    expect(needsAndroidNotice(judge(facts(SAMSUNG_ANDROID)))).toBe(true);
+  });
+
+  // No signal separates the tablet from a Linux laptop with a touch screen, so the rule stays "a browser that says it is on Android".
+  it("does not find a tablet that asks for the desktop site, and does not take a Linux touch screen, ChromeOS or a computer for Android", () => {
+    const touch = { platform: "Linux x86_64", touchPoints: 5 };
+    expect(needsAndroidNotice(judge(facts(ANDROID_TABLET_DESKTOP_SITE, touch)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(CHROMEOS, touch)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(DESKTOP_CHROME, { platform: "Win32", touchPoints: 10 })))).toBe(false);
+  });
+
+  it("is not another system, an app's own browser, or a page that does not run the app", () => {
+    expect(needsAndroidNotice(judge(facts(IPHONE_SAFARI)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(DESKTOP_CHROME)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(DISCORD_ANDROID)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(UNKNOWN_WEBVIEW)))).toBe(false);
+    expect(needsAndroidNotice(judge(facts(ANDROID_CHROME, { isolated: false })))).toBe(false);
   });
 });

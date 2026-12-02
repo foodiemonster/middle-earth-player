@@ -1,15 +1,16 @@
 // The web app smoke's browser checks (webapp-smoke.ts; docs/architecture.md, Web app, Browsers): an in-app browser is sent out and saves nothing, a page without isolation shows the cannot-run
-// screen and no error, Safari on an iPhone in a tab shows the install steps first, and Saves says when the last backup was made. Each runs in a context of its own, with its own storage.
+// screen and no error, Safari on an iPhone in a tab shows the install steps first, Chrome on Android shows the Android app notice first, and Saves says when the last backup was made. Each runs in a context of its own, with its own storage.
 import type { Browser, Page } from "playwright";
 
 import type { Overlay, Site } from "../webapp/asset-server.ts";
-import { assert, open, text, TIMEOUT } from "./webapp-smoke-kit.ts";
+import { assert, open, savedGeneration, text, TIMEOUT } from "./webapp-smoke-kit.ts";
 
 /** What these checks read of the smoke's run. */
 export type Run = { base: string; browser: Browser; page: Page; local: { site: Site; overlay: Overlay } | null; watch: (page: Page) => void };
 
 const DISCORD = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 Discord/226.0";
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 const PHONE = { width: 390, height: 844 };
 
 // A page of a context of its own (its own storage, so a first launch), with a user agent; `use` runs, then the context is closed.
@@ -34,6 +35,20 @@ const storedAnything = (page: Page): Promise<string[]> =>
     for (const registration of await navigator.serviceWorker.getRegistrations()) found.push(`worker ${registration.scope}`);
     return found;
   });
+
+// A tap writes an answer to the app's settings, and the page copies them to storage a moment later: the tap is done when the snapshot generation in storage has moved past what it was.
+async function savedBy(page: Page, tap: () => Promise<unknown>, what: string): Promise<void> {
+  const before = await savedGeneration(page);
+  await tap();
+  const after = await savedGeneration(page, (generation) => generation > before, 15_000);
+  assert(after > before, `${what} was not copied to storage in 15 s (generation ${after}, was ${before})`);
+}
+
+// A sheet that is gone is gone from the page, not hidden.
+const gone = (page: Page, id: string): Promise<unknown> => page.waitForSelector(`[data-testid="${id}"]`, { state: "detached", timeout: 10_000 });
+
+// The page has drawn what its stores say: two frames after a screen is up. The settings are read before the first screen renders, so a sheet that is going to show has shown by then.
+const drawn = (page: Page): Promise<unknown> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 // A link shared in Discord opens in Discord's own browser: the app sends the player out before it opens anything.
 export function inAppBrowser(run: Run): Promise<string> {
@@ -82,18 +97,49 @@ export function iosInstall(run: Run): Promise<string> {
     assert(/Share/.test(steps) && /Add to Home Screen/.test(steps), `the steps say "${steps}"`);
     assert(/after a week away/.test(await text(page, "install-warning")), "the sheet does not warn about the week");
     assert((await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "the pictures question shows with the install steps");
-    await page.locator('[data-testid="install-not-now"]').click();
+    await savedBy(page, () => page.locator('[data-testid="install-not-now"]').click(), "Not now");
     await page.waitForSelector('[data-testid="campaign-list"]', { timeout: 10_000 });
     assert((await page.locator('[data-testid="install-not-now"]').count()) === 0, "the steps stay after Not now");
     assert((await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "the pictures question shows in an iPhone's browser tab");
-    // The answers are copied to storage a moment after they are written.
-    await page.waitForTimeout(2500);
     await open(page, run.base, "/settings/saves", "app-settings-install");
-    await page.waitForTimeout(1500);
+    await drawn(page);
     assert((await page.locator('[data-testid="install-not-now"]').count()) === 0 && (await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "a sheet came back after a reload");
     await page.locator('[data-testid="app-settings-install-steps"]').click();
     await page.waitForSelector('[data-testid="install-not-now"]', { timeout: 5000 });
     return "the steps show and no pictures question does, Not now goes on, a reload leaves them, Settings shows them again";
+  });
+}
+
+// Chrome on Android: the notice recommends the app from the download and the pictures question waits; Download leaves the sheet up with the line that the file is downloading and Close in place of Stay;
+// Close reaches the question; a reload brings neither back; Settings has the row.
+export function androidNotice(run: Run): Promise<string> {
+  return withBrowser(run, ANDROID_CHROME, async (page) => {
+    // The download opens the release's address in a new tab: the smoke answers it with an empty page.
+    await page.context().route((url) => url.hostname === "github.com", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "" }));
+    await page.goto(`${run.base}/`);
+    await page.waitForSelector('[data-testid="android-stay"]', { timeout: TIMEOUT });
+    assert(/^The Android app plays faster and feels better than the web app\.$/.test(await text(page, "android-sentence")), "the notice does not recommend the app");
+    assert(/Play Store/.test(await text(page, "android-file")), "the notice does not say the app comes as a file");
+    assert(/does not have the games you play here/.test(await text(page, "android-warning")), "the notice does not say the app lacks the games");
+    assert((await text(page, "android-stay")) === "Stay in the web app", "the quiet button does not say Stay in the web app");
+    assert((await page.locator('[data-testid="android-downloading"]').count()) === 0, "the downloading line shows before Download");
+    assert((await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "the pictures question shows with the notice");
+    await page.locator('[data-testid="android-get"]').click();
+    await page.waitForSelector('[data-testid="android-downloading"]', { timeout: 5000 });
+    assert(/^The file is downloading\. Open it, then let Chrome install it\.$/.test(await text(page, "android-downloading")), "the line after Download is wrong");
+    assert((await text(page, "android-stay")) === "Close", "the quiet button does not read Close after Download");
+    assert((await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "the pictures question shows while the notice is up after Download");
+    await savedBy(page, () => page.locator('[data-testid="android-stay"]').click(), "Close");
+    await gone(page, "android-stay");
+    await page.waitForSelector('[data-testid="pictures-ask-play"]', { timeout: 10_000 });
+    await savedBy(page, () => page.locator('[data-testid="pictures-ask-play"]').click(), "the pictures answer");
+    await open(page, run.base, "/", "campaign-list");
+    await drawn(page);
+    assert((await page.locator('[data-testid="android-stay"]').count()) === 0 && (await page.locator('[data-testid="pictures-ask-play"]').count()) === 0, "a sheet came back after a reload");
+    await open(page, run.base, "/settings/saves", "app-settings-android");
+    assert((await page.locator('[data-testid="app-settings-android-get"]').count()) === 1, "Saves has no Download for the Android app");
+    assert((await text(page, "app-settings-android")).startsWith("Get the Android app"), "the Saves row is not titled Get the Android app");
+    return "the notice shows first and no pictures question does, Download adds the downloading line and Close, Close reaches the question, a reload leaves both, Settings has the row";
   });
 }
 
