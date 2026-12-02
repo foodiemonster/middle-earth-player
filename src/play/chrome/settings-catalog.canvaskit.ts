@@ -1,0 +1,46 @@
+// The settings catalog on the web and the desktop: the phone's settings-catalog.ts (metro.config.js serves this file in its place on the web platform only, and it imports the
+// phone's by its own name), except that a search never finds Check for new versions in the web app, which draws no such row, nor Keep screen awake in a browser without the Screen Wake Lock, which the pages and the table's panel do not draw either (rowsFor; setting-row.canvaskit.tsx for About's own row). Every other export is the
+// phone's own, listed here (settings-catalog.canvaskit.test.ts fails when the phone's file gains one this file lacks).
+import { releaseChecksOffered } from "../../ui/web/release-checks.ts";
+import { wakeLockOffered } from "../../ui/web/wake-lock.ts";
+import { SAVES_SEARCH_WORDS } from "./web/saves-words.ts";
+import { searchSettings as phoneSearchSettings, shown as phoneShown, type SearchHit, type SettingId, type SettingsPlatform } from "./settings-catalog";
+
+export {
+  ACCESSIBILITY_LINE,
+  CATEGORIES,
+  categoriesFor,
+  categoryOf,
+  categorySummary,
+  homeOf,
+  isCategoryId,
+  PANEL_ROWS,
+  quickSetups,
+  SETTING_KEYWORDS,
+  SETTING_TITLES,
+  setupInUse,
+} from "./settings-catalog";
+export type { Category, CategoryId, QuickSetup, SearchHit, SettingId, SettingsPlatform } from "./settings-catalog";
+
+/** A page cannot stop or hear another app's audio, so no web build draws Stop other audio, a phone's or a tablet's included (the phone's file hides it for a computer only). */
+export function shown(id: SettingId, platform: SettingsPlatform): boolean {
+  return id !== "stopOtherAudio" && phoneShown(id, platform);
+}
+
+export function rowsFor(rows: readonly SettingId[], platform: SettingsPlatform): SettingId[] {
+  return rows.filter((id) => shown(id, platform) && (id !== "checkUpdates" || releaseChecksOffered()) && (id !== "awake" || wakeLockOffered()));
+}
+
+export function searchSettings(query: string, platform: SettingsPlatform): SearchHit[] {
+  const hits = phoneSearchSettings(query, platform).filter((hit) => !(hit.kind === "setting" && hit.id === "stopOtherAudio"));
+  const withChecks = releaseChecksOffered() ? hits : hits.filter((hit) => !(hit.kind === "setting" && hit.id === "checkUpdates"));
+  const found = wakeLockOffered() ? withChecks : withChecks.filter((hit) => !(hit.kind === "setting" && hit.id === "awake"));
+  return process.env.EXPO_PUBLIC_WEBAPP === "1" ? withSavesWords(query, found) : found;
+}
+
+// The web app's Saves page holds the install row, the backup and the pictures: a query made of the words that name them (play/chrome/web/saves-words.ts) finds it, after the settings.
+function withSavesWords(query: string, hits: SearchHit[]): SearchHit[] {
+  const asked = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (asked.length === 0 || hits.some((hit) => hit.kind === "category" && hit.id === "saves")) return hits;
+  return asked.every((word) => SAVES_SEARCH_WORDS.includes(word)) ? [...hits, { kind: "category", id: "saves" }] : hits;
+}

@@ -70,6 +70,65 @@ const COPIES: readonly { phone: string; web: string; from?: string; to?: string;
     edits: [],
   },
   {
+    // The web variants' ribbon: a waiting service worker beside the release offer, Reload for Get it (the header of ribbon.canvaskit.tsx).
+    phone: "src/screens/update/ribbon.tsx",
+    web: "src/screens/update/ribbon.canvaskit.tsx",
+    edits: [
+      ["import { OFFER_LINK_HINT, offerDetail, offerLinkLabel, offerTitle, ribbonShows, updateStore } from \"../../ui/update/offer\";\n", "import { OFFER_LINK_HINT, offerDetail, offerLinkLabel, offerTitle, ribbonShows, updateStore } from \"../../ui/update/offer\";\nimport { applyWorkerUpdate, closeWorkerOffer, WORKER_ACTION, WORKER_ACTION_HINT, WORKER_DETAIL, WORKER_OFFER, WORKER_TITLE } from \"../../ui/web/worker-updates\";\n"],
+      ["import { usePathname } from \"expo-router\";\n", "import { usePathname, useRootNavigationState } from \"expo-router\";\n"],
+      ["import { ribbonFits } from \"./ribbon-place\";\n", "import { draftIsDirty, useDeckDraft } from \"../deck/draft\";\nimport { ribbonFits } from \"./ribbon-place\";\nimport { tableInStack } from \"./table-stack\";\nimport { useWorkerOffer } from \"./worker-offer\";\n"],
+      ["  announce(offerTitle(version));\n", "  announce(version === WORKER_OFFER ? WORKER_TITLE : offerTitle(version));\n"],
+      ["            {offerTitle(version)}\n          </Text>\n          <Text className=\"text-label text-muted\">{offerDetail(APP_VERSION)}</Text>\n", "            {version === WORKER_OFFER ? WORKER_TITLE : offerTitle(version)}\n          </Text>\n          <Text className=\"text-label text-muted\">{version === WORKER_OFFER ? WORKER_DETAIL : offerDetail(APP_VERSION)}</Text>\n"],
+      ["        <TextButton label=\"Get it\" tone=\"accent\" testID=\"update-ribbon-get\" accessibilityLabel={offerLinkLabel(version)} accessibilityHint={OFFER_LINK_HINT} onPress={() => openReleasePage(version)} />\n", "        {version === WORKER_OFFER ? (\n          <TextButton label={WORKER_ACTION} tone=\"accent\" testID=\"update-ribbon-reload\" accessibilityHint={WORKER_ACTION_HINT} onPress={applyWorkerUpdate} />\n        ) : (\n          <TextButton label=\"Get it\" tone=\"accent\" testID=\"update-ribbon-get\" accessibilityLabel={offerLinkLabel(version)} accessibilityHint={OFFER_LINK_HINT} onPress={() => openReleasePage(version)} />\n        )}\n"],
+      ["<GlassIconButton label=\"Close until the next version\" testID=\"update-ribbon-close\" mark={(color) => <CrossMark color={color} />} onPress={() => dismissUpdate(version)} />", "<GlassIconButton\n          label={version === WORKER_OFFER ? \"Close for now\" : \"Close until the next version\"}\n          testID=\"update-ribbon-close\"\n          mark={(color) => <CrossMark color={color} />}\n          onPress={() => (version === WORKER_OFFER ? closeWorkerOffer() : dismissUpdate(version))}\n        />"],
+      ["  const offer = useUpdateOffer();\n", "  const released = useUpdateOffer();\n  // The web app's waiting service worker comes first; in every other build it is null and the release offer stands.\n  // A reload drops the whole stack, so the offer waits while a game is anywhere in it (Rules or a card opened from the table) and while the deck editor holds changes it has not saved.\n  const gameInStack = tableInStack(useRootNavigationState()?.routes);\n  const unsavedDeck = useDeckDraft(draftIsDirty);\n  const offer = useWorkerOffer(gameInStack || unsavedDeck) ?? released;\n"],
+      ["import { useTableTokens } from \"../../ui/use-table-tokens\";\n", "import { useTableTokens } from \"../../ui/use-table-tokens\";\nimport { webAppBuild } from \"../nav/webapp\";\nimport { InstallSheet } from \"../browser/install-sheet\";\nimport { PicturesAsk } from \"../images/web/ask-sheet\";\n"],
+      ["    <View style={{ flex: 1 }}>\n      {shown ?", "    <View style={{ flex: 1 }}>\n      {/* The web app's sheets, never two at once: the install steps for Safari on iOS in a tab (browser/install-sheet.tsx), then the one question about pictures, once, at its first launch (images/web/ask-sheet.tsx, which waits for the steps); nothing in any other build. */}\n      {webAppBuild() ? <InstallSheet /> : null}\n      {webAppBuild() ? <PicturesAsk /> : null}\n      {shown ?"],
+    ],
+  },
+  {
+    // A radio tile that can say a note as its hint (the header of radio-tile.canvaskit.tsx).
+    phone: "src/screens/kit/radio-tile.tsx",
+    web: "src/screens/kit/radio-tile.canvaskit.tsx",
+    edits: [
+      ["export function RadioTile({ selected, testID, label, onPress, className, children }: { selected: boolean; testID: string; label: string; onPress: () => void; className: string; children: ReactNode }) {", "export function RadioTile({ selected, testID, label, hint, onPress, className, children }: { selected: boolean; testID: string; label: string; hint?: string; onPress: () => void; className: string; children: ReactNode }) {"],
+      ["      accessibilityLabel={label}\n", "      accessibilityLabel={label}\n      accessibilityHint={hint}\n"],
+    ],
+  },
+  {
+    // The category list with Saves' own line in the web app (the header of home.canvaskit.tsx).
+    phone: "src/screens/settings/home.tsx",
+    web: "src/screens/settings/home.canvaskit.tsx",
+    from: "export function CategoryList(",
+    to: "  );\n}\n",
+    edits: [
+      ["  return (\n    <View testID=\"app-settings-categories\">", "  const steps = useStepsNeeded();\n  const prompt = useInstallPrompt();\n  const installShows = steps || prompt !== null;\n  return (\n    <View testID=\"app-settings-categories\">"],
+      ["detail={category.id === \"about\" ? aboutLine : categorySummary(category.id, settings, SETTINGS_PLATFORM)}", "detail={category.id === \"about\" ? aboutLine : category.id === \"saves\" && webAppBuild() ? savesSummary(installShows) : categorySummary(category.id, settings, SETTINGS_PLATFORM)}"],
+    ],
+  },
+  {
+    // The lookup of useCardPreview, repeated with the picture's availability (the header of picture.canvaskit.tsx).
+    phone: "src/screens/images/picture.tsx",
+    web: "src/screens/images/picture.canvaskit.tsx",
+    from: "(code: string, imagesrc: string | null): { uri: string } | number | null {",
+    to: "    return remote ? { uri: remote } : null;\n  }, [",
+    edits: [
+      ["  const cached = useCachedImage(code);\n  return useMemo", "  const cached = useCachedImage(code);\n  const here = useHere(code);\n  return useMemo"],
+      ["    const { source } = shownCardImage({\n      cached,\n      imagesrc,\n      bundled: scanAssets[code] ?? null,\n    });\n", "    const { source } = shownCardImage({ cached, imagesrc, bundled: here ? (scanAssets[code] ?? null) : null });\n"],
+    ],
+  },
+  {
+    // A scenario's scene that renders again when its file lands or goes (the header of art.canvaskit.tsx).
+    phone: "src/screens/art/art.tsx",
+    web: "src/screens/art/art.canvaskit.tsx",
+    edits: [
+      ["import { scanAssets } from \"../images/scan-map\";\n", "import { scanAssets } from \"../images/scan-map\";\nimport { webAppBuild } from \"../nav/webapp\";\nimport { useHere } from \"../images/web/here-hooks\";\n"],
+      ["/**\n * A scenario's picture:", "// Whether the scene's file can be shown now; in the web app's build the component renders again when that changes (web/here.ts), in every other build it never does.\nconst useSceneHere: (key: string) => boolean = webAppBuild() ? useHere : () => true;\n\n/**\n * A scenario's picture:"],
+      ["  const card = useSceneCard(scenarioId);\n  return useMemo(() => {\n    const scene = card ? scanAssets[`${card.code}.scene`] : undefined;", "  const card = useSceneCard(scenarioId);\n  const here = useSceneHere(card ? `${card.code}.scene` : \"\");\n  return useMemo(() => {\n    const scene = card && here ? scanAssets[`${card.code}.scene`] : undefined;"],
+      ["  }, [card]);\n}\n\n/** How tall", "  }, [card, here]);\n}\n\n/** How tall"],
+    ],
+  },
+  {
     // The hooks the held layer shares with the phone's spotlight layer (the header of held-layer.tsx: change the two together).
     phone: "src/play/spotlight/layer.native.tsx",
     web: "src/play/spotlight/held-layer.tsx",
@@ -111,7 +170,7 @@ const COPIES: readonly { phone: string; web: string; from?: string; to?: string;
     phone: "node_modules/expo-sqlite/web/WorkerChannel.ts",
     web: "src/screens/data/web/worker-channel.ts",
     edits: [
-      ["import { Deferred } from './Deferred';\nimport { serialize, deserialize } from './SyncSerializer';\nimport {\n", "import { Deferred } from '../../../../node_modules/expo-sqlite/web/Deferred';\nimport { serialize, deserialize } from '../../../../node_modules/expo-sqlite/web/SyncSerializer';\nimport { SYNC_CLOCK_EVERY, giveBackSyncBuffers, noteSyncWait, syncWaitExpired, takeSyncBuffers } from './sync-wait';\nimport {\n"],
+      ["import { Deferred } from './Deferred';\nimport { serialize, deserialize } from './SyncSerializer';\nimport {\n", "import { Deferred } from '../../../../node_modules/expo-sqlite/web/Deferred';\nimport { serialize, deserialize } from '../../../../node_modules/expo-sqlite/web/SyncSerializer';\nimport { SYNC_CLOCK_EVERY, giveBackSyncBuffers, syncWaitExpired, takeSyncBuffers } from './sync-wait';\nimport {\n"],
       ["} from './web.types';", "} from '../../../../node_modules/expo-sqlite/web/web.types';"],
       [
         "  const lockBuffer = new SharedArrayBuffer(4);\n  const lock = new Int32Array(lockBuffer);\n  const resultBuffer = new SharedArrayBuffer(1024 * 1024);\n",
@@ -120,7 +179,7 @@ const COPIES: readonly { phone: string; web: string; from?: string; to?: string;
       ["  resultCopy.set(new Uint8Array(resultArray.buffer, 4, length));\n", "  resultCopy.set(new Uint8Array(resultArray.buffer, 4, length));\n  giveBackSyncBuffers(buffers);\n"],
       [
         "  let i = 0;\n  // @ts-expect-error: Remove this when TypeScript supports Atomics.pause\n  const useAtomicsPause = typeof Atomics.pause === 'function';\n  while (Atomics.load(lock, 0) === PENDING) {\n    ++i;\n\n    if (useAtomicsPause) {\n      if (i > 1_000_000) {\n        throw new Error('Sync operation timeout');\n      }\n      // @ts-expect-error: Remove this when TypeScript supports Atomics.pause\n      Atomics.pause();\n    } else {\n      // NOTE(kudo): Unfortunate for the busy loop,\n      // because we don't have a way for main thread to yield its execution to other callbacks.\n      if (i > 1000_000_000) {\n        throw new Error('Sync operation timeout');\n      }\n    }\n  }\n",
-        "  const startedAt = performance.now();\n  let i = 0;\n  const useAtomicsPause = typeof Atomics.pause === 'function';\n  while (Atomics.load(lock, 0) === PENDING) {\n    ++i;\n\n    if (i % SYNC_CLOCK_EVERY === 0 && syncWaitExpired(startedAt, performance.now())) {\n      throw new Error('Sync operation timeout');\n    }\n    if (useAtomicsPause) {\n      Atomics.pause();\n    }\n  }\n  noteSyncWait(startedAt, performance.now());\n",
+        "  const startedAt = performance.now();\n  let i = 0;\n  const useAtomicsPause = typeof Atomics.pause === 'function';\n  while (Atomics.load(lock, 0) === PENDING) {\n    ++i;\n\n    if (i % SYNC_CLOCK_EVERY === 0 && syncWaitExpired(startedAt, performance.now())) {\n      throw new Error('Sync operation timeout');\n    }\n    if (useAtomicsPause) {\n      Atomics.pause();\n    }\n  }\n",
       ],
     ],
   },

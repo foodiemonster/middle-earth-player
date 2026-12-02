@@ -177,6 +177,104 @@ describe("release.yml desktop jobs", () => {
   });
 });
 
+// The web app's jobs (docs/releasing.md, Web app): built and checked beside the other builds, deployed to the public site only after a real release was made, and never in what
+// holds back the APK and the IPA.
+describe("release.yml web app jobs", () => {
+  const all = jobs(path.join(GITHUB, "release.yml"));
+  const webapp = all.get("webapp") ?? "";
+  const deploy = all.get("webapp-deploy") ?? "";
+
+  it("builds beside the assets job and waits for it, like the other builds", () => {
+    expect(webapp).toMatch(/needs: \[plan\]/);
+    expect(webapp).toContain(".github/scripts/wait-for-artifact.sh assets assets");
+    expect(webapp).toContain("uses: ./.github/actions/metro-cache");
+    expect(webapp).toMatch(/caches: .*\$\{\{ steps\.metro\.outputs\.key \}\}/);
+    expect(all.get("cleanup")).toMatch(/needs: \[[^\]]*\bwebapp\b/);
+    expect(all.get("cleanup")).toContain("needs.webapp.outputs.caches");
+  });
+
+  it("checks the seeded export in Chromium and WebKit, and asks for the seed", () => {
+    expect(webapp).toContain("pnpm --silent webapp build --skip-assets --e2e");
+    expect(webapp).toContain("pnpm webapp smoke --dir webapp/build/web-e2e --require-seed\n");
+    expect(webapp).toContain("pnpm webapp smoke --dir webapp/build/web-e2e --require-seed --browser webkit");
+    expect(webapp).toContain("pnpm exec playwright install chromium webkit");
+  });
+
+  it("holds nothing back: neither web app job is in publish's needs or condition, nor in what TestFlight waits for", () => {
+    const publish = all.get("publish") ?? "";
+    const cond = /^\s*if: (.*)$/m.exec(publish)?.[1] ?? "";
+    expect(/^\s*needs: (.*)$/m.exec(publish)?.[1]).not.toMatch(/webapp/);
+    expect(cond).not.toMatch(/webapp/);
+    expect(/^\s*needs: (.*)$/m.exec(all.get("testflight") ?? "")?.[1]).not.toMatch(/webapp/);
+    for (const job of ["android", "ios", "desktop"]) expect(all.get(job) ?? "", job).not.toMatch(/needs:[^\n]*webapp/);
+  });
+
+  it("deploys the public site only after a real release was made, and only the build that was checked", () => {
+    expect(deploy).toMatch(/needs: \[plan, webapp, publish\]/);
+    const cond = /^\s*if: (.*)$/m.exec(deploy)?.[1] ?? "";
+    for (const part of ["!cancelled()", "!inputs.dry_run", "needs.plan.outputs.webapp_cloudflare == 'true'", "needs.webapp.result == 'success'", "needs.publish.result == 'success'"]) expect(cond, part).toContain(part);
+    expect(deploy).toContain("name: webapp-dist");
+    expect(webapp).toContain("name: webapp-dist");
+    expect(deploy).toContain("pnpm webapp deploy --target production");
+    expect(deploy).toContain("pnpm webapp smoke --url https://ringsplayer.app --browser webkit");
+  });
+
+  it("deploys to the public origin nowhere else: a dry run goes to the test site, and only with the secrets", () => {
+    for (const file of workflows(GITHUB)) {
+      for (const [name, body] of jobs(file)) {
+        if (name === "webapp-deploy") continue;
+        const code = body.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+        expect(code, `${path.basename(file)} ${name}`).not.toMatch(/--target production|--env production|ringsplayer\.app/);
+      }
+    }
+    expect(webapp).toContain("pnpm webapp deploy --target test");
+    expect(webapp).toMatch(/name: Deploy to the test site\n\s+if: \$\{\{ inputs\.dry_run && needs\.plan\.outputs\.webapp_cloudflare == 'true' \}\}/);
+  });
+
+  it("deploys only the highest released version, and says so in the notes when it does not", () => {
+    expect(deploy).toMatch(/git fetch --tags/);
+    expect(deploy).toMatch(/id: gate[\s\S]*pnpm --silent webapp gate --tag "\$TAG"/);
+    // Every step after the gate waits for its answer; the skipped branch writes the line instead.
+    const steps = deploy.slice(deploy.indexOf("id: gate")).split("\n      - ").slice(1);
+    for (const part of ["Install the browsers", "actions/download-artifact", "Deploy to the public site", "Check the public site in Chromium and WebKit"]) {
+      const step = steps.find((text) => text.includes(part)) ?? "";
+      expect(step, part).toContain("steps.gate.outputs.deploy == 'true'");
+    }
+    expect(deploy).toMatch(/steps\.gate\.outputs\.deploy != 'true'[\s\S]*mark-webapp\.sh skipped/);
+    expect(deploy).toMatch(/success\(\) && steps\.gate\.outputs\.deploy == 'true'[\s\S]*mark-webapp\.sh ok/);
+    expect(deploy).toContain("contents: write");
+    expect(all.get("publish")).toContain('webapp=(--webapp)');
+  });
+
+  it("says in the release when the web app was not updated, whichever web app job failed or was cancelled", () => {
+    const notes = all.get("webapp-notes") ?? "";
+    const cond = /^\s*if: (.*)$/m.exec(notes)?.[1] ?? "";
+    expect(notes).toMatch(/needs: \[plan, webapp, publish, webapp-deploy\]/);
+    for (const part of ["always()", "!inputs.dry_run", "needs.plan.outputs.webapp_cloudflare == 'true'", "needs.publish.result == 'success'", "needs.webapp.result != 'success'", "needs.webapp-deploy.result != 'success'"]) expect(cond, part).toContain(part);
+    expect(notes).toContain("mark-webapp.sh failed");
+    expect(notes).toContain("contents: write");
+    expect(notes).not.toMatch(/CLOUDFLARE_/);
+  });
+
+  it("keeps the not-updated line when the desktop files are added and the notes are written again", () => {
+    const add = readFileSync(path.join(ROOT, ".github", "scripts", "add-desktop.sh"), "utf8");
+    expect(add).toMatch(/mark-webapp\.sh keep "\$RUNNER_TEMP\/notes\.md"\n.*gh release edit "\$TAG" --notes-file "\$RUNNER_TEMP\/notes\.md"/);
+    const mark = readFileSync(path.join(ROOT, ".github", "scripts", "mark-webapp.sh"), "utf8");
+    expect(mark).toContain('"$1" = keep');
+  });
+
+  it("reads the Cloudflare secrets in the plan, the two web app jobs and the add-desktop notes only", () => {
+    const readers: string[] = [];
+    for (const [name, body] of all) if (/secrets\.CLOUDFLARE_/.test(body)) readers.push(name);
+    expect(readers.sort()).toEqual(["add-desktop", "plan", "webapp", "webapp-deploy"]);
+    for (const file of workflows(GITHUB).filter((entry) => path.basename(entry) !== "release.yml")) expect(readFileSync(file, "utf8")).not.toContain("CLOUDFLARE_");
+  });
+
+  it("is run for the public site by release.yml alone", () => {
+    for (const file of workflows(GITHUB).filter((entry) => path.basename(entry) !== "release.yml")) expect(readFileSync(file, "utf8")).not.toMatch(/webapp deploy|wrangler/);
+  });
+});
+
 // The signing and mirror secrets live in the `release` environment (docs/releasing.md, Release environment): a job that reads a secret names that
 // environment on main and release/*, and none elsewhere, in every workflow. GITHUB_TOKEN is the run's own token, not a stored secret.
 describe("workflow secrets", () => {
