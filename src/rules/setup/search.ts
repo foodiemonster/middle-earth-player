@@ -59,8 +59,9 @@ function setupIds(state: ScenarioState, code: string, kind: "player" | "encounte
 // Setup puts out (so it is not in the encounter deck) still applies its hand sentence at this point,
 // because the sentence cannot change a hand that was already drawn. Only the hand instructions run here;
 // the card's placement stays with the quest card's Setup, so nothing is placed twice. A card that is in the encounter
-// deck at the beginning of the game (Gandalf's Delay shuffled in from the campaign pool) applies its hand sentence here
-// too, and is placed by the encounter search after the hands are drawn (mec109.setup).
+// deck at the beginning of the game (shuffled in from the campaign pool) applies its hand sentence here too, and is
+// placed by the encounter search after the hands are drawn (mec109.setup). No dealt card prints such a sentence now:
+// Gandalf's Delay plays its erratum (docs/scenarios/fellowship-of-the-ring.md, Gandalf's Delay).
 export function handSetup(state: ScenarioState, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
   const named = new Set(state.setup.flatMap((instruction) => ("code" in instruction ? [instruction.code] : [])));
   for (const id of state.encounterDeck) {

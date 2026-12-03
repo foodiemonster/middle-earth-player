@@ -39,6 +39,13 @@ The score of a won scenario is computed from the final state when the log is wri
 
 Stage 3 has no quest points. The win is a `questResolution` record on Bucklebury Ferry: after it leaves play explored, the players win.
 
+## Gandalf's Delay
+
+Gandalf's Delay (141078) plays its MEC109 erratum (`researched`): "Setup: Add Gandalf's Delay to the staging area. Skip the draw cards step during the first round of the game." The 2013 Black Riders card (#78) printed "Each player draws 1 less card in his starting hand." in place of the second sentence; the Fellowship of the Ring Saga Expansion reprint (#46) replaced it, and an official erratum replaces the printed wording (`docs/brief.md`, Data sources). Hall of Beorn and DragnCards show the 2013 card for both printings. Sources: https://alongextendedparty.com/semi-official-errata-faq-1-10/ (Official Reprints, Gandalf's Delay [TBR 78]: the old sentence struck through, "added when the card was reprinted in The Fellowship of the Ring Saga Expansion"; Caleb Grace's 2020 answer, item 3.348, that the old wording "doesn't actually work as intended as written"), https://ringsdb.com/card/141078. The ledger entry keeps the basis.
+
+- The Setup record places the card. The second line is a constant record with the condition round 1 that holds the table flag `skipDraw`: the starting hand and a mulligan are the usual 6, and no player draws in the resource phase of round 1, extra draws included. From round 2 the players draw as usual.
+- In a later scenario the campaign pool has shuffled the card into the encounter deck, and the encounter Setup search puts it in the staging area before round 1, so the draw of round 1 is skipped there too (`mec109.setup`).
+
 ## Scenario files
 
 - `docs/scenarios/fellowship-of-the-ring/a-knife-in-the-dark.md`: A Knife in the Dark
