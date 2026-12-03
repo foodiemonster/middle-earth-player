@@ -16,18 +16,19 @@ const ASKING = new Set<string>([...ASKING_VERBS, "PickEncounter", "ChooseX", "Re
 // scripts/checks/engine-asks.test.ts fails on a family verb whose handler reaches a window and is not here; the type keeps a name that is no verb out.
 const ENGINE_ASKING = [
   "ActivateFromCaves", "AddEventsToHand", "AddSourceToHandOfMost", "ArrangeCaves", "ArrangeEncounter", "ArrangeLookedDeck", "ArrangeTop", "AssignFaceup",
-  "AttachCollectionHero", "AttachLootFromDiscard", "AttachRandomTreasure", "AttachSacked", "AttachSearched", "AttachToActiveLocation", "AttachToHighestThreatCost",
+  "AttachCollectionHero", "AttachLootFromDiscard", "CaptureLowestThreatHero", "AttachRandomTreasure", "AttachSacked", "AttachSearched", "AttachToActiveLocation", "AttachToHighestThreatCost",
   "AttackHighestWillpower", "AttackSeatWithMost", "ChooseAttackers", "ChooseBoon", "ChooseBoonToHand", "ChooseCurrentQuest", "ChooseQuestStage", "ChooseStageToFlip", "ClaimRandomTreasure",
   "DestroyHighestCostAlly", "DiscardAlliesToCost", "DiscardFromAnyDeck", "Discover", "EachExhaustsOne", "EngageFromVictory", "EngageLowestThreat", "EngageOrGrapple",
-  "EngageSeatWith", "EngageSeatWithMost", "FitShips", "GainChosenTrait", "GuardStagedHeroes", "HealAmong", "HealLakeTownByProgress", "HealLocations", "KeepOneCopy", "LocateTest",
+  "EngageSeatWith", "EngageSeatOfKeyOrGuardian", "EngageSeatWithMost", "FitShips", "GainChosenTrait", "GuardStagedHeroes", "HealAmong", "HealLakeTownByProgress", "HealLocations", "KeepOneCopy", "LimitAttackersToPickedCost", "LocateTest",
   "LookAtStages", "MakeEngagementChecks", "MayDiscardShadow", "MoveProgress", "MoveToHero", "NameCard", "NameEncounterType", "NameInvestigation", "OrderForced", "PayResources",
-  "PickFewestHitPoints", "PickFewestHitPointsLeft", "PickHighestEngagement", "PickHighestThreat", "PickLowestDefense", "PickLowestEngagement", "PickMostHitPoints", "DamageExhaustedDiscardAttachment", "PlaceHandUnderLocation",
+  "PickFewestHitPoints", "PickFewestHitPointsLeft", "PickHighestEngagement", "PickHighestThreat", "PickLowestDefense", "PickLowestEngagement", "PickHighestDefense", "PickMostHitPoints", "DamageExhaustedDiscardAttachment", "PlaceHandUnderLocation",
   "PickSideQuestInEncounter", "PlaceProgressInStaging", "PlayFrom", "PlayRevealedFree", "PrepareFleet", "PutCapturedIntoPlay", "PutIntoPlay", "PutIntoPlayFromHand", "PutSetAsideInPlay",
   "RacingTest",
-  "RaiseThreatToAttach", "ReleaseStagedHero", "RemoveProgressAmong", "RemoveWillpowerFromQuest", "ResolveBurn", "ResolveDiscover", "ResolveGrapple",
+  "RaiseThreatToAttach", "ReleaseStagedHero", "RemoveCommittedToDiscardedCost", "RemoveProgressAmong", "RemoveWillpowerFromQuest", "ResolveBurn", "ResolveDiscover", "ResolveGrapple",
   "RevealChosenFromDiscard", "RiddleStep", "SearchAflame", "SearchNemesis", "SearchQuestDeck", "SearchShips", "ShuffleHighestCostIntoDeck", "ShuffleIntoPlayerDeck",
-  "ShuffleOutOfPlayIntoEncounterDeck", "SplitProgress", "StageLooked", "SwapHero", "TakeCardFromCollection", "TakeFromUnderPicked", "TakeObjectiveAlly", "TakeObjectiveHero", "TradeDamageForResources",
-  "TradeDamageForThreat", "TradeShipDamage", "TriggerLost"
+  "ShuffleOutOfPlayIntoEncounterDeck", "SpreadHeroResources", "SplitProgress", "StageLooked", "SwapHero", "TakeCardFromCollection", "TakeFromUnderPicked", "TakeObjectiveAlly", "TakeObjectiveHero", "TradeDamageForResources",
+  "TradeDamageForThreat", "TradeShipDamage", "TriggerLost",
+  "PickOutOfPlayEnemy", "ResolveGrappleEach", "SwitchActiveLocation"
 ] as const satisfies readonly Instruction["verb"][];
 for (const verb of ENGINE_ASKING) ASKING.add(verb);
 

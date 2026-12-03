@@ -1,21 +1,8 @@
 // Rules: rr.framework-steps, ltp.playing-the-game, ltp.phase-1-resource, ltp.gain-resources, ltp.draw-cards,
 // ltp.phase-6-combat, mec109.archery, rr.hit-points, rr.player-elimination (data/rules/entries.json).
 import { applyTrigger } from "../player/actions.ts";
-import {
-  applyDefense,
-  applyPlayerAttack,
-  applyUndefended,
-  archeryRecipients,
-  archeryTotal,
-  assignArchery,
-  beginEnemyAttack,
-  continueStrike,
-  dealShadows,
-  hasLegalAttack,
-  undefendedTargets,
-  nextEnemyGroup,
-  openDefense,
-} from "../combat/combat.ts";
+import { applyDefense, applyPlayerAttack, applyUndefended, beginEnemyAttack, continueStrike, dealShadows, hasLegalAttack, undefendedTargets, nextEnemyGroup, openDefense } from "../combat/combat.ts";
+import { archeryRecipients, archeryTotal, assignArchery } from "../combat/archery.ts";
 import { applyChoice } from "../windows/choices.ts";
 import { ruleCause } from "../core/cause.ts";
 import { canAnnounce, drainEvents } from "../windows/events.ts";
@@ -66,6 +53,7 @@ import { refillEncounterDeck } from "../interpret/verbs.ts";
 import { committedTo } from "../families/stormcaller/commit.ts";
 import { announceCollected } from "../families/aflame/attack.ts";
 import { chooseLookDone, chooseShift, performSailing, sailingStep } from "../families/sea/sailing.ts";
+import { continueSailing } from "../families/sea/sailing-continue.ts";
 import { askSmaug } from "../families/smaug/deck.ts";
 import { askingToCommit, askingToLook, askingToShift } from "../families/sea/sailing-legal.ts";
 import { askCurrentQuest } from "../families/wilderland/night.ts";
@@ -169,8 +157,8 @@ export function applyIntent(
     case "Trigger":
       return applyTrigger(state, intent, ctx, steps);
     case "Choose":
-      if (askingToLook(state)) return chooseLookDone(state);
-      return askingToShift(state) ? chooseShift(state, intent.optionId) : applyChoice(state, intent.optionId);
+      if (askingToLook(state)) return chooseLookDone(state, ctx);
+      return askingToShift(state) ? chooseShift(state, intent.optionId, ctx) : applyChoice(state, intent.optionId);
     case "ChooseResolution":
       return applyResolution(state, intent.optionId);
     case "Travel":
@@ -233,7 +221,7 @@ function automatic(state: ScenarioState, ctx: ReduceContext, steps: EngineStep[]
       return openPass(state);
     // The Sailing test comes before the characters are committed to the quest (dcce.sailing).
     case "questCommit":
-      return askCurrentQuest(state, ctx, steps) ?? askSmaug(state, ctx, steps) ?? sailingStep(state, ctx) ?? openPass(state);
+      return askCurrentQuest(state, ctx, steps) ?? askSmaug(state, ctx, steps) ?? continueSailing(state, ctx) ?? sailingStep(state, ctx) ?? openPass(state);
     case "planning": {
       // "Each player skips the next planning phase" (50302:B:1): no window opens and no card is played from the hand.
       if (flagged(state, "table", "skipPlanning")) return withMode(state, "questCommit");

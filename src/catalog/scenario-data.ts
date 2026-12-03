@@ -53,13 +53,17 @@ const placementSchema = z
 // Setup slot of a removed card of its title (`pile`, `perPlayer`). The setup card is placed next to the quest deck, side A faceup,
 // and its lines stay active all game.
 // In the order a removal takes from them: the encounter deck, then the piles the quest's Setup fills from it. `encounterDeck2` is an encounter set the Setup sets aside (Foundations of Stone's),
-// which the removal list also thins; `quest` is a stage the removal list takes out of the quest deck (Road to Rivendell's "Orc Outpost (quest stage 2)"), which the Nightmare deck's own quest card replaces.
-export const NIGHTMARE_PILES = ["encounter", "staging", "activeLocation", "setAside", "attached", "encounterDeck2", "quest"] as const;
+// which the removal list also thins; `angmarOrcDeck` is The Weather Hills' Orc deck, whose cards stand in the standard encounter deck until its Setup takes them out; `quest` is a stage the removal list takes out of the quest deck (Road to Rivendell's "Orc Outpost (quest stage 2)"), which the Nightmare deck's own quest card replaces.
+// The Setup's own decks, which the removal list also thins: `corsairDeck` (Flight of the Stormcaller's Southron Sailor and Serpent's Blade; Voyage Across Belegaer removes 2 Southron Sailor from it), `unchartedDeck`
+// (The Fate of Númenor's Nightmare deck reprints the Uncharted deck, so its removals thin that pile and its own copies take the slots), `islandMap` (Temple of the Deceived's Jungle Path and Cursed Temple)
+// and `grottoDeck` (The Drowned Ruins' double-sided locations, removed by "front / back" title).
+export const NIGHTMARE_PILES = ["encounter", "staging", "activeLocation", "setAside", "attached", "encounterDeck2", "angmarOrcDeck", "quest", "corsairDeck", "unchartedDeck", "islandMap", "grottoDeck"] as const;
 const nightmareSchema = z.strictObject({
   setupCard: z.string().min(1),
-  removed: z.array(z.strictObject({ code: z.string().min(1), copies: z.number().int().positive(), pile: z.enum(NIGHTMARE_PILES) })),
+  // `back`: the other side of a double-sided card, which tells apart the copies of one front paired with different backs (the Grotto deck).
+  removed: z.array(z.strictObject({ code: z.string().min(1), copies: z.number().int().positive(), pile: z.enum(NIGHTMARE_PILES), back: z.string().min(1).optional() })),
   cards: z
-    .array(z.strictObject({ code: z.string().min(1), copies: z.number().int().positive(), pile: z.enum(NIGHTMARE_PILES), perPlayer: z.number().int().positive().optional() }))
+    .array(z.strictObject({ code: z.string().min(1), copies: z.number().int().positive(), pile: z.enum(NIGHTMARE_PILES), perPlayer: z.number().int().positive().optional(), back: z.string().min(1).optional() }))
     .min(1),
   // The deck's quest cards (side A codes), which the build records and does not place.
   questCards: z.array(z.string().min(1)).min(1).optional(),
@@ -239,12 +243,12 @@ export function placementsAt(data: AnyScenarioData, difficulty: Difficulty = "No
   if (difficulty !== "Nightmare") return data.cards;
   const nightmare = data.nightmare;
   if (!nightmare) throw new Error(`Scenario ${data.id} has no Nightmare deck`);
-  const less = (card: Placement) => nightmare.removed.filter((item) => item.code === card.code && item.pile === card.pile).reduce((sum, item) => sum + item.copies, 0);
+  const less = (card: Placement) => nightmare.removed.filter((item) => item.code === card.code && item.pile === card.pile && item.back === card.back).reduce((sum, item) => sum + item.copies, 0);
   const standard = data.cards.flatMap((card) => {
     const normal = card.normal - less(card);
     return normal > 0 ? [{ ...card, normal, easy: Math.min(card.easy, normal) }] : [];
   });
-  const added = nightmare.cards.map((card): Placement => ({ code: card.code, normal: card.copies, easy: 0, pile: card.pile, ...(card.perPlayer != null ? { perPlayer: card.perPlayer } : {}) }));
+  const added = nightmare.cards.map((card): Placement => ({ code: card.code, normal: card.copies, easy: 0, pile: card.pile, ...(card.perPlayer != null ? { perPlayer: card.perPlayer } : {}), ...(card.back != null ? { back: card.back } : {}) }));
   return [...standard, ...added];
 }
 
@@ -408,7 +412,7 @@ export function campaignScenario<T extends AnyScenarioData>(data: T): T {
 // A stage that names AdvanceToRandomStage (19048:B:2) carries the stages it proceeds to, in a random order, as its `randomNext`.
 // A stage that names AdvanceIfAttached (50601:B:3) carries the Loot card its branch asks about and the two stages it leads to as its `attachedNext`.
 // A stage that names FlipAtQuestPhase (19135:A:2), or flips with its When Revealed resolving (FlipCurrentQuest `resolve`, 03070:A:1), is a stage of a quest deck (`deck`): it is not flipped when revealed.
-export function stageOf(code: string, effects: readonly Effect[]): { code: string; branch?: string[]; look?: number; catchUp?: number; randomNext?: RandomNext; attachedNext?: { code: string; then: string; otherwise: string }; deck?: true; ordered?: true } {
+export function stageOf(code: string, effects: readonly Effect[]): { code: string; branch?: string[]; look?: number; lookAny?: true; catchUp?: number; randomNext?: RandomNext; attachedNext?: { code: string; then: string; otherwise: string }; deck?: true; ordered?: true } {
   const branch = recordInstructions(effects, code, "forced").find((instruction) => instruction.verb === "BranchStage");
   const look = effects.filter((effect) => effect.cardCode === code).flatMap((effect) => effect.instructions).find((instruction) => instruction.verb === "LookAtStages");
   const catchUp = effects.filter((effect) => effect.cardCode === code).flatMap((effect) => effect.instructions).find((instruction) => instruction.verb === "CatchUpWins");
@@ -418,7 +422,7 @@ export function stageOf(code: string, effects: readonly Effect[]): { code: strin
   const attached = effects.filter((effect) => effect.cardCode === code).flatMap((effect) => effect.instructions).find((instruction) => instruction.verb === "AdvanceIfAttached");
   const attachedNext = attached?.verb === "AdvanceIfAttached" ? { code: attached.code, then: attached.then, otherwise: attached.otherwise } : undefined;
   const deck = effects.filter((effect) => effect.cardCode === code).flatMap((effect) => effect.instructions).some((instruction) => instruction.verb === "FlipAtQuestPhase" || (instruction.verb === "FlipCurrentQuest" && instruction.resolve === true));
-  return { code, ...(randomNext ? { randomNext } : {}), ...(attachedNext ? { attachedNext } : {}), ...(deck ? { deck: true as const } : {}), ...(ordersStages(effects, code) ? { ordered: true as const } : {}), ...(branch?.verb === "BranchStage" ? { branch: branch.codes } : {}), ...(look?.verb === "LookAtStages" ? { look: look.count } : {}), ...(catchUp?.verb === "CatchUpWins" ? { catchUp: catchUp.stage } : {}) };
+  return { code, ...(randomNext ? { randomNext } : {}), ...(attachedNext ? { attachedNext } : {}), ...(deck ? { deck: true as const } : {}), ...(ordersStages(effects, code) ? { ordered: true as const } : {}), ...(branch?.verb === "BranchStage" ? { branch: branch.codes } : {}), ...(look?.verb === "LookAtStages" ? { look: look.count, ...(look.anyHeading === true ? { lookAny: true as const } : {}) } : {}), ...(catchUp?.verb === "CatchUpWins" ? { catchUp: catchUp.stage } : {}) };
 }
 
 // The pursuit value at which the players lose, when a stage's Setup sets a pursuit tracker (mec112.pursuit, SetPursuit): the `min` of the pursuit condition on a LoseGame record of a card the scenario places. Undefined

@@ -6,8 +6,8 @@
 // engine files can call it without importing the family's verbs.
 import type { Effect } from "../../../catalog/boundary.ts";
 import { stageNumber } from "../caves/progress.ts";
-import { printedOf, type PrintedCard } from "../../core/printed.ts";
-import type { HideResult, ScenarioState } from "../../core/state.ts";
+import { isReanimatedCode, printedOf, type PrintedCard } from "../../core/printed.ts";
+import type { CardInstance, HideResult, ScenarioState } from "../../core/state.ts";
 import { inPlay, modifierActive } from "../../core/state.ts";
 import { patchTop, topFrame } from "../../windows/windows.ts";
 
@@ -79,6 +79,8 @@ export function twinCode(state: ScenarioState, code: string, cards: Cards): stri
 // An instruction or condition with a `code` field, read with that code's Nightmare twin.
 export function withTwin<T extends object>(state: ScenarioState, named: T, cards: Cards): T {
   if (!("code" in named) || typeof named.code !== "string") return named;
+  // A SetAside deals the card of that code from the scenario's piles: it names no card the game already holds, so it has no twin (the Stormcaller's stages 12016 to 12018 share their titles with the main quest's stages 12013 to 12015).
+  if ("verb" in named && named.verb === "SetAside") return named;
   const code = twinCode(state, named.code, cards);
   return code === named.code ? named : { ...named, code };
 }
@@ -86,7 +88,27 @@ export function withTwin<T extends object>(state: ScenarioState, named: T, cards
 // Whether a card in play, or the setup card next to the quest deck, has a record that listens for the trigger: an event only those hear
 // is announced only then (`stageRevealed`, `whenRevealedCanceled`).
 export function listenerInPlay(state: ScenarioState, trigger: NonNullable<Effect["trigger"]>, effects: readonly Effect[]): boolean {
-  const codes = new Set(effects.filter((effect) => effect.trigger === trigger).map((effect) => effect.cardCode));
+  const hearing = effects.filter((effect) => effect.trigger === trigger);
+  const codes = new Set(hearing.map((effect) => effect.cardCode));
   if (codes.size === 0) return false;
-  return Object.values(state.cards).some((card) => codes.has(card.code) && (inPlay(card.zone) || card.zone === "nightmare"));
+  // A card in the victory display listens when its record says so (`fromVictory`, 903403:A:2).
+  const fromVictory = new Set(hearing.filter((effect) => effect.fromVictory === true).map((effect) => effect.cardCode));
+  return Object.values(state.cards).some((card) => codes.has(card.code) && (inPlay(card.zone) || card.zone === "nightmare" || (card.zone === "victory" && fromVictory.has(card.code))));
+}
+
+// The `cannotAttackThaurdir` flag (904307:A:1): a seat engaged with Apostate of Angmar cannot declare an attack on an enemy titled Thaurdir, with any of its characters (ranged ones too); other players' characters can.
+export function thaurdirBarred(state: ScenarioState, seat: number, enemyId: string, cards: Cards): boolean {
+  if (state.modifiers.length === 0) return false;
+  const enemy = state.cards[enemyId];
+  if (!enemy || printedOf(cards, enemy.code).name !== "Thaurdir") return false;
+  return state.modifiers.some((modifier) => modifier.stat === "cannotAttackThaurdir" && modifier.instanceId === `seat:${seat}` && modifier.amount > 0 && modifierActive(state, modifier));
+}
+
+// The Attack and Defense the flags `attackPerReanimated` and `defensePerReanimated` give an attacking enemy (904505:A:2): the amount held for each Reanimated Dead engaged with the player the enemy attacks, read now.
+// `per` is the amount the flag modifiers hold, summed by the caller's own pass over the modifiers (modifiedStat), so a stat read scans them once.
+export function perReanimated(state: ScenarioState, instance: CardInstance, per: number): number {
+  if (per === 0) return 0;
+  const seat = state.pendingAttack?.enemyId === instance.id ? state.pendingAttack.seat : instance.controller;
+  const engaged = seat == null ? [] : (state.seats[seat]?.engaged ?? []);
+  return per * engaged.filter((id) => state.cards[id] != null && isReanimatedCode(state.cards[id].code)).length;
 }

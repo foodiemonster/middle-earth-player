@@ -28,13 +28,15 @@ export const SEA_TEMPLATES: Templates = {
   DiscardFromAnyDeck: (i) => ({ text: `the acting player chooses a deck (each player's deck that holds a card, the encounter deck, the Corsair deck) and its top ${str(i.count)} cards are discarded to its discard pile (when a card was named, X is 1 if one of the cards discarded bears that title, else 0)`, read: ["count"] }),
   SearchShips: (i, ctx) => ({ text: `the ${amt(i.count, ctx)} Ship enemies with the highest Threat in the encounter deck and its discard pile are added to the staging area, not revealed (of cards tied on Threat that are not copies of one card the first player chooses; the deck is not shuffled)`, read: ["count"] }),
   ConsiderOutOfPlay: () => ({ text: "the last picked enemy goes facedown under this location, out of play, and returns to the staging area, or to the player it was engaged with, once this card is no longer the active location", read: [] }),
-  CarryToSecondDeck: (i) => ({ text: `every boon, and every burden without the trait ${str(i.exceptBurdenTrait)}, in the encounter deck or its discard pile is marked as carried across to the second encounter deck (a discard-pile card moves to the deck, and the stage's set-aside step keeps the marked cards in it)`, read: ["exceptBurdenTrait"] }),
+  CarryToSecondDeck: (i) => ({ text: `${i.exceptBurdenTrait == null ? "" : `every boon, and every burden without the trait ${str(i.exceptBurdenTrait)}, `}${i.codes == null ? "" : `${i.exceptBurdenTrait == null ? "" : "and "}every card with code ${joinAnd((Array.isArray(i.codes) ? i.codes : []).map(str))} `}in the encounter deck or its discard pile is marked as carried across to the second encounter deck (a discard-pile card moves to the deck, and the stage's set-aside step keeps the marked cards in it)`, read: ["exceptBurdenTrait", "codes"] }),
   SetAsideEncounterDeck: (i) => ({ text: `every card of the encounter deck and its discard pile goes to the set-aside zone (the Corsair piles are left alone; copies in play stay in play)${Array.isArray(i.carry) ? `, except the cards with codes ${codes(i.carry)}, which stay in the encounter deck (those in the discard pile move to it)` : ""}`, read: ["carry"] }),
   EndCorsairDeck: () => ({ text: "the Corsair deck and Corsair discard pile are shuffled into the encounter deck and the Corsair deck is gone: a non-ship enemy is discarded to the encounter discard pile as in any other game", read: [] }),
   TravelOrAddResources: (i, ctx) => ({ text: `while this location is in the staging area, the players cannot decline to travel, and cannot travel to a location with another title, unless the first player chooses a ${pck(i.pick, ctx)} that gets ${str(i.amount)} resources instead (with no such card they can only travel to a location with this card's title)`, read: ["pick", "amount"] }),
   ShuffleRandomSetAside: (i) => ({ text: `of the set-aside cards titled "${str(i.name)}" one, chosen with the game's seed, is used: a ship-objective goes into play under the acting player, faceup; any other goes into the encounter deck facedown (the deck is not shuffled here; nothing when none is set aside)`, read: ["name"] }),
   NameCard: () => ({ text: "the acting player chooses the title of any card of the game, wherever it is (every card the game holds is offered); it is the effect's named card for the step after", read: [] }),
   PlunderHand: () => ({ text: "a card of the acting player's hand, chosen by the game's seed, is discarded; this enemy gets as many resources as its printed cost (none for a card with no cost or an X cost)", read: [] }),
+  SetHeadingWorst: () => ({ text: "the Heading card turns to Storm (the worst setting), whatever it shows now (nothing in a game with no Heading card)", read: [] }),
+  DamageSailors: (i, ctx) => ({ text: `each character the last Sailing test committed that is still in play takes ${amt(i.amount, ctx)} damage from this card (the Dream-chaser and the Ship objectives too)`, read: ["amount"] }),
   TradeShipDamage: (i) => ({ text: `Campaign Setup: in player order, the controller of each ship chooses to trade or keep: a trade deals ${str(i.damage)} damage to the ship and adds ${str(i.resources)} resource(s) to a hero's pool of their choice`, read: ["damage", "resources", "ship", "hero"] }),
 };
 
@@ -54,7 +56,7 @@ export const SEA_SAMPLES: Samples = {
   DiscardFromAnyDeck: [{ verb: "DiscardFromAnyDeck", count: 2 }],
   SearchShips: [{ verb: "SearchShips", count: 2 }],
   ConsiderOutOfPlay: [{ verb: "ConsiderOutOfPlay" }],
-  CarryToSecondDeck: [{ verb: "CarryToSecondDeck", exceptBurdenTrait: "Ship" }],
+  CarryToSecondDeck: [{ verb: "CarryToSecondDeck", exceptBurdenTrait: "Ship" }, { verb: "CarryToSecondDeck", codes: ["905405", "905406"] }],
   SetAsideEncounterDeck: [{ verb: "SetAsideEncounterDeck", carry: ["12156", "11067"] }],
   EndCorsairDeck: [{ verb: "EndCorsairDeck" }],
   TravelOrAddResources: [{ verb: "TravelOrAddResources", amount: 2, pick: { type: "enemy", control: "any", trait: "Raider" } }],
@@ -62,4 +64,6 @@ export const SEA_SAMPLES: Samples = {
   NameCard: [{ verb: "NameCard" }],
   PlunderHand: [{ verb: "PlunderHand" }],
   TradeShipDamage: [{ verb: "TradeShipDamage", damage: 2, resources: 1 }],
+  SetHeadingWorst: [{ verb: "SetHeadingWorst" }],
+  DamageSailors: [{ verb: "DamageSailors", amount: 1 }],
 };

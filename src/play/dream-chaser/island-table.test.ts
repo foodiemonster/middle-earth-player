@@ -122,6 +122,41 @@ describe("the Island Map readout", () => {
   });
 });
 
+// The Nightmare map of the Temple of the Deceived (905101:A:2): six columns, the Edge of the Temple locations in the fourth and fifth, the Temple locations in the sixth.
+const MAP_SIX = [
+  "12072", "12073", "12074", "?905102", "?905103", "?12068",
+  "12073", "11074", "12072", "?905103", "?905104", "?12069",
+  "12074", "11072", "11073", "?905104", "?905102", "?12069",
+] as const;
+
+describe("the Island Map of six columns (905101:A:2)", () => {
+  const six = (layout: TempleLayout = {}) => {
+    const made = templeTable(world, { map: MAP_SIX, at: 7, phase: "Travel", ...layout });
+    return islandReadout(made.state, made.ctx.cards)!;
+  };
+
+  it("reads six columns from the engine: eighteen cells in three rows of six, the Temple column the sixth", () => {
+    const readout = six();
+    expect(readout.cols).toBe(6);
+    expect(readout.cells).toHaveLength(18);
+    expect(readout.cells.slice(0, 7).map((cell) => [cell.row, cell.col])).toEqual([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 0]]);
+    expect(readout.cells.filter((cell) => cell.temple).map((cell) => [cell.row, cell.col])).toEqual([[0, 5], [1, 5], [2, 5]]);
+    expect(readout.active).toMatchObject({ row: 1, col: 1 });
+    expect(readout.cells.filter((cell) => cell.next).map((cell) => [cell.row, cell.col])).toEqual([[0, 1], [1, 0], [1, 2], [2, 1]]);
+    expect(readoutOf().readout.cols).toBe(5);
+  });
+
+  it("says the Temple is the right number of columns away, and draws the chip and the panel six cells wide", () => {
+    const readout = six();
+    expect(standingWords(readout)).toContain("The Temple is 4 columns to the right.");
+    expect(chipWidth(6)).toBe(6 * CHIP.cell + 5 * CHIP.gap + 2 * CHIP.pad);
+    const wide = islandFit(560, 600, 1, standingWords(readout), 6);
+    const narrow = islandFit(560, 600, 1, standingWords(readout), 5);
+    expect(wide.gridW).toBeCloseTo(6 * wide.tileW + 5 * wide.gap);
+    expect(wide.tileW).toBeLessThanOrEqual(narrow.tileW);
+  });
+});
+
 describe("the chip", () => {
   it("is a 5 x 3 grid of small cells inside a target a thumb can press", () => {
     expect(COLS).toBe(5);
@@ -154,13 +189,17 @@ function room(screen: Screen, scale: number, waiting: boolean): { width: number;
 
 describe("the panel's geometry", () => {
   // The longest sentence under the grid: a marker that is not full, with a Temple column to the right (read once the world is loaded).
-  const standingText = () => standingWords(readoutOf({ cellProgress: [[6, 1]] }).readout);
-  for (const screen of SCREENS) {
+  const standingText = (cols: number) => {
+    if (cols === 5) return standingWords(readoutOf({ cellProgress: [[6, 1]] }).readout);
+    const made = templeTable(world, { map: MAP_SIX, at: 7, phase: "Travel", cellProgress: [[7, 1]] });
+    return standingWords(islandReadout(made.state, made.ctx.cards)!);
+  };
+  for (const cols of [5, 6]) for (const screen of SCREENS) {
     for (const [name, scale] of Object.entries(UI_SCALES)) {
       for (const waiting of [false, true]) {
-        it(`fits its three rows and its words under the top bar on ${screen.name} at ${name}${waiting ? " with a choice waiting" : ""}, every tile a thumb wide and tall and the panel inside the screen`, () => {
+        it(`fits ${cols} columns, its three rows and its words under the top bar on ${screen.name} at ${name}${waiting ? " with a choice waiting" : ""}, every tile a thumb wide and tall and the panel inside the screen`, () => {
           const { width, maxHeight } = room(screen, scale, waiting);
-          const fit = islandFit(width, maxHeight, scale, standingText());
+          const fit = islandFit(width, maxHeight, scale, standingText(cols), cols);
           // Extra large on a phone cannot hold the header, the grid and the words in the room under the bar: the tiles keep their thumb size, the words stand
           // beside the grid, and the panel's scroll carries what does not fit (`fits` false). Every other scale fits whole.
           if (name !== "xlarge") expect(fit.fits, `${screen.name} ${name}: ${JSON.stringify(fit)}`).toBe(true);
@@ -182,7 +221,7 @@ describe("the panel's geometry", () => {
   }
 
   it("keeps every tile a thumb in both directions even when the words go under the grid (a narrow panel), and says when the room is too short", () => {
-    const standing = standingText();
+    const standing = standingText(5);
     const stacked = islandFit(330, 520, 1, standing);
     expect(stacked.layout).toBe("below");
     expect(stacked.tileW).toBeGreaterThanOrEqual(44);
@@ -193,7 +232,7 @@ describe("the panel's geometry", () => {
   });
 
   it("shrinks the tiles before it cuts the grid when the room is short", () => {
-    const standing = standingText();
+    const standing = standingText(5);
     const roomy = islandFit(330, 520, 1, standing);
     const tight = islandFit(330, 430, 1, standing);
     expect(tight.tileH).toBeLessThan(roomy.tileH);

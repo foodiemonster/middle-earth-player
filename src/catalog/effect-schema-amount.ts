@@ -61,7 +61,11 @@ export const amountExprSchema = z.strictObject({
   facedownUnder: z.string().min(1).optional(),
   // The poison under the card the reference names ("equal to the number of poison it has", 132034:A:1; hob.venom-poison). Read by the poison family (src/rules/families/poison/amounts.ts).
   poison: cardRefSchema.optional(),
+  // The Mire X of the card the reference names ("where X is the Mire X value of the active location", 907005:A:3; "where X is that location's Mire value", 907001:A:2): the flag `mire` its record holds, 0 for a card with no Mire keyword or none to name. A card that has left play (the explored location) is read from its own record. Read by the mire family (src/rules/families/mire/index.ts).
+  mire: cardRefSchema.optional(),
   resourcesAboveCopies: z.literal(true).optional(),
+  // The Prowl value of the enemy the reference names: the amount its Prowl record discards, 0 for an enemy with no Prowl ("X is that enemy's prowl value", 902304:A:3; ats.prowl). Read by the pelargir family (src/rules/families/pelargir/nightmare/prowl.ts).
+  prowl: cardRefSchema.optional(),
   // The Victory points of the cards in the victory display added up, read live ("X is the number of victory points in the victory display", 03025:A:3; dwd.the-nameless-fear). Read by src/rules/families/misc/amounts.ts.
   victoryPoints: z.literal(true).optional(),
   // The quest points the active location still needs: its quest points less its progress, 0 with no active location or when it is full ("where X is the active location's remaining quest points", 901302:A:2). Read by src/rules/families/misc/amounts.ts.
@@ -80,10 +84,16 @@ export const amountExprSchema = z.strictObject({
   // Plus the number of cards the campaign card's Setup let the players choose ("X is plus 1 for each of those copies", 11182:A:2): 0 in a game whose Setup chose none.
   plusChosen: z.literal(true).optional(),
   limit: z.number().int().min(0).optional(),
+  // The allies, ship objectives included, the acting player committed to the latest Sailing test ("raise each player's threat by 1 for each ally he or she committed to that test", 905404:A:2). Read by the sea family (src/rules/families/sea/sailing-nightmare.ts).
+  sailingAllies: z.literal(true).optional(),
   // The number of enemies grappled with locations in the staging area ("equal to the number of enemies grappled with locations in the staging area", 12055:A:2; src/rules/families/grapple/values.ts).
   grappled: z.literal(true).optional(),
+  // The locations in play (in the staging area or active) with no enemy grappled with them ("for each location in play that is not grappled", 905008:A:1; src/rules/families/grapple/values.ts).
+  ungrappled: z.literal(true).optional(),
   // The total Threat of the locations to the left of the active location, in its row on the Island Map ("X is the total Threat of all locations to the left of the active location", 12078:A:1; src/rules/families/island/pick.ts).
   islandLeft: z.literal(true).optional(),
+  // The number of locations to the left of the active location, in its row on the Island Map, the active location not counted ("X is the number of locations to the left of the active location", 905108:A:1; src/rules/families/island/pick.ts).
+  islandLeftCount: z.literal(true).optional(),
   // The most cards that match the pick any one player controls, each player counted from their own side ("X is the number of characters controlled by the player with the most characters", 18023:A:1). Read by the wilderland family.
   mostPerPlayer: pickSchema.optional(),
   // The tens digit of the first player's threat, whoever the actor is ("X is the tens digit of the first player's threat", 19099:A:1, 19103:A:2). Read by the wilderland family.
@@ -115,8 +125,8 @@ export const amountExprSchema = z.strictObject({
   // What the running effect discarded from the top of decks so far, over every player it acted for: `cost` the combined printed cost of the cards (a card with no printed cost counts 0: "X is the combined printed cost of the discarded cards", 09034:A:1), `types`
   // the number of different card types among them ("for each different card type discarded this way", 09064:A:1). Read by the deck family.
   discarded: z.enum(["cost", "types"]).optional(),
-  // The hidden cards (The Blood of Gondor, ats.hidden-cards): `own` those in the acting player's play area, `all` those in every play area ("X is the total number of hidden cards in the game", 06119:A:1). 0 in a game with none. Read by the pelargir family.
-  hidden: z.enum(["own", "all"]).optional(),
+  // The hidden cards (The Blood of Gondor, ats.hidden-cards): `own` those in the acting player's play area, `all` those in every play area ("X is the total number of hidden cards in the game", 06119:A:1), `max` the most any one player's play area holds ("X is the highest number of hidden cards in any player's play area", 902605:A:2). 0 in a game with none. Read by the pelargir family.
+  hidden: z.enum(["own", "all", "max"]).optional(),
   // The total printed Threat of the cards the running effect discarded from the top of the encounter deck (DiscardEncounterTop), looked at by it: an enemy's or a location's Threat, 0 for any other card ("X is the total Threat of the discarded cards", 10107:A:1). Read by the angmar family.
   discardedThreat: z.literal(true).optional(),
   // The Willpower the character the attack destroyed had in play, kept when the attack damaged it ("raise your threat by the destroyed character's Willpower", 10107:A:2); 0 when none was kept. Read by the angmar family.
@@ -131,6 +141,8 @@ export const amountExprSchema = z.strictObject({
   timeOfActive: z.literal(true).optional(),
   // Every shadow card dealt to an enemy in play, the staging area's and the engaged ones, added up ("where X is the number of shadow cards in play", 10126:A:1). Read by the angmar family.
   shadowCardsInPlay: z.literal(true).optional(),
+  // Every shadow card dealt to an enemy in the staging area, added up ("where X is the total number of shadow cards dealt to enemies in the staging area", 904409:A:2). Read by the angmar family.
+  shadowCardsStaged: z.literal(true).optional(),
   // The highest printed cost among the cards in the actor's discard pile, 0 for an empty pile, a card with a printed X cost or no cost (a hero) counting 0 ("the printed cost of the highest cost card in that player's discard pile", 10137:A:1). Read by the angmar family.
   discardPileMaxCost: z.literal(true).optional(),
   // Captured cards (Escape from Mount Gram, read by the captured family): `under` the cards captured underneath the source ("X is the number of captured cards underneath Tunnels of Mount Gram", 10048:A:2), `cardsWith` the cards in play with 1 or more captured cards underneath
@@ -151,7 +163,7 @@ export const amountExprSchema = z.strictObject({
   // 145021:A:1). Read by the grey-company family (src/rules/families/grey-company/amounts.ts).
   highestThreat: z.literal(true).optional(),
   playersAtThreat: z.number().int().positive().optional(),
-  // With `stat`: the stat of every card that matches the pick, added up, read live ("X is the total Threat of each engaged enemy", 146026:A:1); with `cost` the printed costs (a card with none counts 0), as the words of 901701:A:2 say them. Read by the black-gate family.
+  // With `stat`: the stat of every card that matches the pick, added up, read live ("X is the total Threat of each engaged enemy", 146026:A:1); with `attachments` the attachments attached to them (905907:A:2); with `cost` the printed costs (a card with none counts 0), as the words of 901701:A:2 say them. Read by the black-gate family.
   totalOf: pickSchema.optional(),
   // The damage tokens on the cards that match, added up ("equal to the total damage on each Ship objective he controls", 12148:A:1; read by the sea family, src/rules/families/sea/swap.ts).
   damageOn: pickSchema.optional(),
@@ -168,6 +180,8 @@ export const amountExprSchema = z.strictObject({
   // The Battle of Lake-town (docs/scenarios/standalone-scenarios/the-battle-of-lake-town.md, The Battle of Lake-town), read by the smaug family: the damage on Lake-town ("X is the amount of damage on Lake-town", 50222:A:2), and the Victory points in the victory display (50203:B:3).
   lakeTownDamage: z.literal(true).optional(),
   victoryDisplay: z.literal(true).optional(),
+  // The poison in play, under every character of every player and in every staging area ("X is the number of poison in play", 905805:A:1; "-1 engagement cost for each poison in play", 905802:A:2; hob.venom-poison). Read by the poison family (src/rules/families/poison/amounts.ts).
+  poisonInPlay: z.literal(true).optional(),
 });
 
 export const amountSchema = z.union([z.number().int(), amountExprSchema]);

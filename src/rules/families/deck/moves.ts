@@ -16,6 +16,7 @@ import { isPlayerType, printedOf } from "../../core/printed.ts";
 import { queueEvent } from "../../windows/queue.ts";
 import { announceAllyLeft } from "../../core/ally-left.ts";
 import { discardLockedFor } from "../angmar/lock.ts";
+import { heroLockedInDiscard } from "../nightmare/pick.ts";
 import { eventShuffleBarred } from "../mordor/event-shuffle.ts";
 import { announceTopDiscard } from "./pressure.ts";
 import { markShort } from "../../interpret/effect-verbs.ts";
@@ -134,7 +135,7 @@ export function shuffleDiscardIn(state: ScenarioState, instruction: Verb<"Shuffl
   const seat = instruction.who === "picked" ? seatOf(lastPicked(state)) : focus.seat;
   if (seat == null || !state.seats[seat]) return state;
   let next = state;
-  for (const id of [...(state.seats[seat]?.discard ?? [])]) next = moveCard(next, id, { zone: "deck", seat });
+  for (const id of [...(state.seats[seat]?.discard ?? [])]) if (!heroLockedInDiscard(state, id, ctx)) next = moveCard(next, id, { zone: "deck", seat });
   return shuffleSeatDeck(next, seat);
 }
 
@@ -192,8 +193,13 @@ export function addToX(state: ScenarioState, instruction: Verb<"AddToX">, focus:
   return patchData(state, { x: (scope.x ?? 0) + resolveAmount(state, instruction.amount, scope, ctx) });
 }
 
-function actingSeat(state: ScenarioState, actor: number, who: Verb<"ActAs">["who"], player: string | undefined): number | null {
+function actingSeat(state: ScenarioState, actor: number, who: Verb<"ActAs">["who"], player: string | undefined, sourceId: string | null): number | null {
   switch (who) {
+    // "your hand" on an enemy: the player the enemy is engaged with, whoever the event happened to (903102:A:1).
+    case "sourceEngaged": {
+      const source = sourceId ? state.cards[sourceId] : undefined;
+      return source?.zone === "engaged" ? (source.controller ?? actor) : actor;
+    }
     case "actor":
       return actor;
     case "firstPlayer":
@@ -210,11 +216,11 @@ export function reseatQueue(state: ScenarioState, seat: number): ScenarioState {
 }
 
 // ActAs: the rest of the effect resolves for the last picked player, the first player (rr.first-player), or the effect's actor again.
-export function actAs(state: ScenarioState, instruction: Verb<"ActAs">): ScenarioState {
+export function actAs(state: ScenarioState, instruction: Verb<"ActAs">, focus: Focus): ScenarioState {
   const data = effectData(state);
   if (!data) return state;
   const player = [...(data.picked ?? [])].reverse().find((entry) => seatOf(entry) != null);
-  const seat = actingSeat(state, data.actor, instruction.who, player);
+  const seat = actingSeat(state, data.actor, instruction.who, player, focus.sourceId);
   if (seat == null || !state.seats[seat] || state.seats[seat]?.eliminated) return state;
   return reseatQueue(state, seat);
 }

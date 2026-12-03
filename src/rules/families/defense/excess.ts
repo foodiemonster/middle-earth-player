@@ -6,7 +6,7 @@
 // your threat." The damage still goes on the character; the excess is read before it lands, and a card that cancels the damage
 // afterwards does not call the threat back (it was assigned as it was dealt). Great Cave-troll (`excessToQuestProgress`) takes that many progress
 // tokens off the current quest instead.
-import type { Instruction } from "../../../catalog/boundary.ts";
+import type { Instruction, PickSpec } from "../../../catalog/boundary.ts";
 import { captureInstead } from "../captured/instead.ts";
 import type { EngineStep } from "../../core/intents.ts";
 import type { ReduceContext } from "../../interpret/interpret.ts";
@@ -24,6 +24,7 @@ import { noteHurt } from "../angmar/damage.ts";
 import { noteWillpower } from "../angmar/last-known.ts";
 import { removeProgressFromEachQuest } from "../angmar/excess.ts";
 import { lakeTownId } from "../smaug/cards.ts";
+import { excessCardMatches } from "../nightmare/heirs.ts";
 import { damageGoesTo } from "./damage.ts";
 
 // The damage this attack has dealt so far, kept on the attack only while a shadow effect waits to read it after the attack ("Raise your threat by 1
@@ -55,9 +56,14 @@ function noteHitPointsOn(state: ScenarioState, id: string, hitPoints: number): S
   return attack ? { ...state, pendingAttack: { ...attack, defense: { ...attack.defense, hitPointsOn: { ...attack.defense?.hitPointsOn, [id]: hitPoints } } } } : state;
 }
 
+// The record of a card's that holds the flag (a ModifyStat of that stat), if any.
+function flagRecord(ctx: ReduceContext, code: string, flag: string) {
+  return effectsOf(ctx, code).find((effect) => effect.instructions.some((instruction) => instruction.verb === "ModifyStat" && instruction.stat === flag));
+}
+
 // The cause an enemy's flag effect names: the record of the enemy's card that holds the flag, else the damage rule.
 function flagCause(ctx: ReduceContext, code: string, flag: string): Cause {
-  const record = effectsOf(ctx, code).find((effect) => effect.instructions.some((instruction) => instruction.verb === "ModifyStat" && instruction.stat === flag));
+  const record = flagRecord(ctx, code, flag);
   return record ? effectCause(record) : ruleCause("rr.damage");
 }
 
@@ -98,14 +104,16 @@ export function combatDamage(
   const toQuest = flagged(state, enemyId, "excessToQuestProgress");
   const toShip = flagged(state, enemyId, "excessToShip");
   // Cave-troll (03020:A:1): each point of excess is damage the defending player assigns to another character once the attack ends (excessDamageAfter).
-  const toDamage = flagged(state, enemyId, "excessToDamage") || flagged(state, enemyId, "excessDamagesShip");
+  const toDamage = flagged(state, enemyId, "excessToDamage") || flagged(state, enemyId, "excessDamagesShip") || flagged(state, enemyId, "excessDiscardsResources") || flagged(state, enemyId, "excessDiscards") || flagged(state, enemyId, "excessToResources") || flagged(state, enemyId, "excessDamagesAflame");
   // "Excess damage must be dealt to Hrogar's Hill" (19083:B:1, 19080:A:3): an attack that the quest card or a Shadow effect marked sends the damage beyond the defender's remaining hit points to the main quest card.
   const toStage = state.pendingAttack?.excessToStage === true && state.questStage != null && state.questStage !== targetId;
   // Cruel Mountain-troll (10074:A:1): each point of excess takes a progress token off each quest card in play.
   const toEachQuest = flagged(state, enemyId, "excessToEachQuest");
   // "Excess damage dealt by this attack must be assigned to Arwen Undómiel" (901407:A:2): the card in play with that title, wherever it lies; an undefended attack has none.
   const named = state.pendingAttack?.excessToCard;
-  const toCard = named != null && state.pendingAttack?.undefended !== true && state.pendingAttack?.defenderId != null ? Object.values(state.cards).find((card) => inPlay(card.zone) && card.id !== targetId && printedOf(ctx.cards, card.code).name === named)?.id : undefined;
+  const chosenId = state.pendingAttack?.excessToCardId;
+  const chosen = chosenId != null && chosenId !== targetId && inPlay(state.cards[chosenId]?.zone ?? "removed") ? chosenId : undefined;
+  const toCard = named != null && state.pendingAttack?.undefended !== true && state.pendingAttack?.defenderId != null ? (chosen ?? Object.values(state.cards).find((card) => inPlay(card.zone) && card.id !== targetId && excessCardMatches(printedOf(ctx.cards, card.code), named))?.id) : undefined;
   // Smaug the Magnificent's excess damage "must be assigned to Lake-town" (50206:A:2), and the excess of his attack against Lake-town (50211:A:1): the damage beyond the defender's remaining hit points goes on Lake-town (families/smaug/attack.ts).
   const lake = lakeTownId(state);
   const toLake = (flagged(state, enemyId, "excessToLakeTown") || state.pendingAttack?.excessToLakeTown === true) && lake != null && lake !== targetId;
@@ -140,6 +148,18 @@ export function combatDamage(
   return raiseThreat(eachQuest, enemy.controller ?? target.controller, excess, steps, excessCause);
 }
 
+// One point of Undersea Cave Troll's excess: the defending player takes the resource from a hero's pool or from an objective-ally, whichever has one (905208:A:1; rr.resources).
+const OBJECTIVE_ALLIES_WITH_RESOURCES: PickSpec = { type: "ally", control: "you", names: ["Captain Sahír", "Na'asiyah"], hasResources: true };
+const HEROES_WITH_RESOURCES: PickSpec = { type: "hero", control: "you", hasResources: true };
+const TROLL_DISCARD = {
+  verb: "Choose",
+  who: "actor",
+  options: [
+    { id: "hero", requires: { kind: "canPick", pick: HEROES_WITH_RESOURCES }, instructions: [{ verb: "Pick", pick: HEROES_WITH_RESOURCES }, { verb: "DiscardResources", amount: 1, target: "picked" }] },
+    { id: "ally", requires: { kind: "canPick", pick: OBJECTIVE_ALLIES_WITH_RESOURCES }, instructions: [{ verb: "Pick", pick: OBJECTIVE_ALLIES_WITH_RESOURCES }, { verb: "DiscardResources", amount: 1, target: "picked" }] },
+  ],
+} as const satisfies Instruction;
+
 // Cave-troll (03020:A:1, flag `excessToDamage`): "For each excess point of combat damage dealt by Cave-troll you must damage another character you control." Once the attack ends, each
 // point is its own choice of the defending player: 1 damage on a character he controls other than the one the attack damaged, and a point that kills a character does not stop the next
 // (FFG's answer, docs/scenarios/dwarrowdelf/the-seventh-level.md, The Seventh Level). With no other character the point is lost. The instructions run in the frame the attack's `after` effects use.
@@ -149,11 +169,32 @@ export function excessDamageAfter(state: ScenarioState, attack: NonNullable<Scen
   if (excess <= 0 || !enemy) return null;
   // Varjax (40019:A:3): for each excess point the defending player deals 1 damage to a Ship objective they control (the player chooses; none, none).
   if (flagged(state, attack.enemyId, "excessDamagesShip")) {
-    const varjax = effectsOf(ctx, enemy.code).find((effect) => effect.instructions.some((instruction) => instruction.verb === "ModifyStat" && instruction.stat === "excessDamagesShip"));
+    const varjax = flagRecord(ctx, enemy.code, "excessDamagesShip");
     return { instructions: [{ verb: "Repeat", times: excess, instructions: [{ verb: "Pick", pick: { type: "character", control: "you", trait: "Ship" } }, { verb: "DamageShip", amount: 1 }] }], cause: varjax ? effectCause(varjax) : ruleCause("rr.damage") };
   }
+  // The Cursed Sword (905407:A:2): once each round, the excess of the attack becomes resources on the enemy that holds the Sword, once the attack ends.
+  if (flagged(state, attack.enemyId, "excessToResources") && !flagged(state, attack.enemyId, "excessResourcesGiven")) {
+    const sword = enemy.attachments.map((id) => state.cards[id]).find((card) => card != null && flagRecord(ctx, card.code, "excessToResources") != null);
+    const record = sword ? flagRecord(ctx, sword.code, "excessToResources") : undefined;
+    return { instructions: [{ verb: "ModifyStat", stat: "excessResourcesGiven", amount: 1, until: "endOfRound", target: "self" }, { verb: "PlaceResourceTokens", amount: excess, on: "self" }], cause: record ? effectCause(record) : ruleCause("rr.damage") };
+  }
+  // Undersea Cave Troll (905208:A:1): for each excess point the defending player discards 1 resource from one of their objective-allies or from one of their heroes' pools (their choice of each; a point with no resource to discard does nothing).
+  if (flagged(state, attack.enemyId, "excessDiscardsResources")) {
+    const troll = flagRecord(ctx, enemy.code, "excessDiscardsResources");
+    return { instructions: [{ verb: "Repeat", times: excess, instructions: [TROLL_DISCARD] }], cause: troll ? effectCause(troll) : ruleCause("rr.damage") };
+  }
+  // Elite Marauder (904805:A:1): for each excess point the defending player places 1 damage on an Aflame location in the staging area, one point at a time (none in the staging area, none placed).
+  if (flagged(state, attack.enemyId, "excessDamagesAflame")) {
+    const marauder = flagRecord(ctx, enemy.code, "excessDamagesAflame");
+    return { instructions: [{ verb: "Repeat", times: excess, instructions: [{ verb: "Pick", pick: { type: "location", control: "any", aflame: true, stagingOnly: true } }, { verb: "DamageCard", amount: 1, target: "picked" }] }], cause: marauder ? effectCause(marauder) : ruleCause("rr.damage") };
+  }
+  // Undead Horde (903920:A:2): for each excess point the defending player discards 1 card from the top of his deck, once the attack ends.
+  if (flagged(state, attack.enemyId, "excessDiscards")) {
+    const horde = flagRecord(ctx, enemy.code, "excessDiscards");
+    return { instructions: [{ verb: "DiscardFromDeck", amount: excess }], cause: horde ? effectCause(horde) : ruleCause("rr.damage") };
+  }
   if (!flagged(state, attack.enemyId, "excessToDamage")) return null;
-  const record = effectsOf(ctx, enemy.code).find((effect) => effect.instructions.some((instruction) => instruction.verb === "ModifyStat" && instruction.stat === "excessToDamage"));
+  const record = flagRecord(ctx, enemy.code, "excessToDamage");
   return {
     // `excessExhausts` (Terrible Strength, 901802:A:1): each character so damaged is exhausted.
     instructions: [{ verb: "Repeat", times: excess, instructions: [{ verb: "Pick", pick: { type: "character", control: "you", notOther: true } }, { verb: "DamageCard", amount: 1 }, ...(flagged(state, attack.enemyId, "excessExhausts") ? [{ verb: "Exhaust" as const, target: { kind: "picked" as const } }] : [])] }],

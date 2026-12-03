@@ -3,7 +3,7 @@ import type { ModifierStat, ModifierUntil } from "../../catalog/boundary.ts";
 import { defendingAgainst } from "../families/angmar/combat.ts";
 import { cardTypeOf, printedOf, type PrintedCard } from "./printed.ts";
 import type { CardInstance, ScenarioState } from "./state.ts";
-import { flagged, isExhausted, modifierActive } from "./state.ts";
+import { flagged, inPlay, isExhausted, modifierActive } from "./state.ts";
 import { defenseFromWillpower } from "../families/defense/damage.ts";
 import { attackingHolds } from "../families/attack/strike.ts";
 import { seatThreat } from "../families/play/hooks.ts";
@@ -17,6 +17,8 @@ import { fromPlayerCard, heldBy, type TraitCheck } from "./holder-classes.ts";
 import { hasTrait } from "../interpret/conditions.ts";
 import { inAreaOf } from "../families/breaking/areas.ts";
 import { versusVictoryTrait } from "../families/captured/values.ts";
+import { perReanimated } from "../families/nightmare/guards.ts";
+import { perBareStage } from "../families/armies/stages.ts";
 
 // The stats of a card. A value below 0 is treated as 0 (rr.modifiers).
 const CARD_STATS: ReadonlySet<ModifierStat> = new Set(["willpower", "attack", "defense", "threat", "questPoints", "engagementCost", "hitPoints"]);
@@ -42,7 +44,14 @@ export function modifiedStat(
   // The value with no modifier that lowers it: what a card that "cannot have its Willpower reduced" keeps (09013:A:2), or its Defense (900506:A:1).
   let floor = total;
   const has: TraitCheck = (trait) => hasTrait(state, instance.id, trait, { effects: [], cards }); // A class named by a Trait reads the Traits the card has now.
+  // The flag that gives an attacking enemy Attack or Defense for each Reanimated Dead engaged with the player it attacks (904505:A:2), summed in the same pass.
+  const reanimatedFlag = stat === "attack" ? "attackPerReanimated" : stat === "defense" ? "defensePerReanimated" : null;
+  let reanimated = 0;
+  // Defense for each quest stage in play with no progress (906006:A:2), summed in the same pass.
+  let bareStage = 0;
   for (const modifier of state.modifiers) {
+    if (reanimatedFlag != null && modifier.stat === reanimatedFlag && modifier.instanceId === instance.id && modifierActive(state, modifier)) reanimated += modifier.amount;
+    if (stat === "defense" && modifier.stat === "defensePerBareStage" && modifier.instanceId === instance.id && modifierActive(state, modifier)) bareStage += modifier.amount;
     if (modifier.stat !== stat || !heldBy(modifier, instance, printed, has)) continue;
     if (!modifierActive(state, modifier)) continue;
     if (modifier.when?.kind === "versusHighEngagement" && !versusHighEngagement(state, modifier.when.role, instance, cards, against)) continue;
@@ -52,6 +61,10 @@ export function modifiedStat(
     if (modifier.when?.kind === "inArea" && !inAreaOf(state, instance, modifier.when.seat)) continue;
     // "While the character is exhausted" (Weighed Down, 132038:A:1); an unconscious character is not exhausted (hob.unconscious-characters).
     if (modifier.when?.kind === "holderExhausted" && !isExhausted(instance)) continue;
+    // "+3 Attack instead of +1 while Bilbo's Magic Ring is exhausted" (905704:A:2): the named card's state is read as the stat is.
+    if (modifier.when?.kind === "codeExhausted" && !codeExhaustedIs(state, modifier.when.code, modifier.when.is)) continue;
+    // "Each Undead enemy engaged with you gets +1 Attack" (903923:A:3): read as the stat is, so an enemy that engages later holds it and one that is no longer engaged with the player does not (faq.lasting-effects).
+    if (modifier.when?.kind === "holderEngaged" && !(instance.zone === "engaged" && (modifier.when.seat == null || instance.controller === modifier.when.seat))) continue;
     // "+2 Attack while attacking that enemy": only while the holder attacks it.
     if (modifier.against != null && modifier.against !== against) continue;
     // "+1 Attack when attacking an Orc" (families/attack/strike.ts).
@@ -66,11 +79,17 @@ export function modifiedStat(
     if (!modifier.set && modifier.amount > 0) floor += modifier.amount;
   }
   // Effects that count the damage on the card or the Willpower of its host (146023:A:1, 146022:A:3, 146014:A:2), recalculated as they change (faq.lasting-effects).
-  total += perDamage(state, instance, printed, stat) + questProgressBonus(state, instance, printed, stat) + perShadow(state, instance, printed, stat);
+  total += perDamage(state, instance, printed, stat) + questProgressBonus(state, instance, printed, stat) + perShadow(state, instance, printed, stat) + perReanimated(state, instance, reanimated) + perBareStage(state, bareStage);
   if (stat === "threat") total += threatPerHostWillpower(state, instance, printed, cards);
   const lowered = set ?? total;
   const value = lowered < floor && ((stat === "willpower" && flagged(state, instance.id, "cannotReduceWillpower")) || (stat === "defense" && flagged(state, instance.id, "cannotReduceDefense"))) ? floor : lowered;
   return CARD_STATS.has(stat) ? halvedThreat(state, instance, stat, Math.max(0, value)) : value;
+}
+
+// A card with this code is in play and is (or is not) exhausted now.
+function codeExhaustedIs(state: ScenarioState, code: string, is: boolean): boolean {
+  const card = Object.values(state.cards).find((candidate) => candidate.code === code && inPlay(candidate.zone));
+  return card != null && isExhausted(card) === is;
 }
 
 // The enemy in this attack costs more to engage than the threat of the holder's controller. "Your threat" in "defending

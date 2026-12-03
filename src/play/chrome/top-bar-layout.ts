@@ -217,16 +217,16 @@ export function headingCompact(bar: number, others: number, scale = 1, center = 
 
 /** The chip's width: its 5 × 3 grid with the padding, 4 pt each side of the target, and the word "Map" with its 6 pt gap (label size) unless it is compact. */
 export const MAP_WORD_W = Math.ceil(3 * LABEL_EM * LABEL_SIZE);
-export function mapChipWidth(compact: boolean): number {
-  return 8 + COLS * CHIP.cell + (COLS - 1) * CHIP.gap + 2 * CHIP.pad + (compact ? 0 : DIAL_LABEL_GAP + MAP_WORD_W);
+export function mapChipWidth(compact: boolean, cols: number = COLS): number {
+  return 8 + cols * CHIP.cell + (cols - 1) * CHIP.gap + 2 * CHIP.pad + (compact ? 0 : DIAL_LABEL_GAP + MAP_WORD_W);
 }
 
 /**
  * Whether the chip drops its word "Map": when the dials, with the chip at its full width, would make the left zone scroll. `others` is the width of the dials row without the chip and the gap before it, in screen
  * points; the answer does not depend on the chip's own current width, so it cannot flip back and forth.
  */
-export function chipCompact(bar: number, others: number, scale = 1, center = bar / 2): boolean {
-  return barZones(bar, others + (DIAL_GAP + mapChipWidth(false)) * scale, scale, center).scroll;
+export function chipCompact(bar: number, others: number, scale = 1, center = bar / 2, cols: number = COLS): boolean {
+  return barZones(bar, others + (DIAL_GAP + mapChipWidth(false, cols)) * scale, scale, center).scroll;
 }
 
 /**
@@ -242,11 +242,16 @@ export function headingOffset(zones: Pick<BarZones, "left" | "scroll">, dial: { 
 }
 
 /**
- * The scenario dial the scrolling row keeps whole in the zone before any other: the one that says the game is nearly lost, a critical warning first and then a near one. Null when no dial warns (the bar then keeps the Heading dial, else the current stage of several).
+ * The dial (a scenario dial, or a seat's threat dial with a warning) the scrolling row keeps whole in the zone before any other: the one that says the game is nearly lost, a critical warning first and then a near one. Null when no dial warns (the bar then keeps the Heading dial, else the current stage of several).
  */
-export function warnedDialId(dials: readonly { id: string; warn?: { level: "near" | "critical" } }[]): string | null {
-  return (dials.find((dial) => dial.warn?.level === "critical") ?? dials.find((dial) => dial.warn?.level === "near"))?.id ?? null;
+export function warnedDialId(dials: readonly { id: string; warn?: { level: "near" | "critical" } }[], seatMarks: readonly { seat: number; warn?: { level: "near" | "critical" } }[] = []): string | null {
+  // A seat's threat dial that wears a warning (its hand at 6 of 6 under Cruel Torment) counts as a scenario dial, after them, under the key `seat:<n>` (`seatDialId`).
+  const all = [...dials, ...seatMarks.map((mark) => ({ id: seatDialId(mark.seat), ...(mark.warn ? { warn: mark.warn } : {}) }))];
+  return (all.find((dial) => dial.warn?.level === "critical") ?? all.find((dial) => dial.warn?.level === "near"))?.id ?? null;
 }
+
+/** The key a seat's threat dial has among the dials the row measures. */
+export const seatDialId = (seat: number): string => `seat:${seat}`;
 
 /** How the dials row holds a scenario dial: every dial stands in one measuring box under its own key, `measured` for the ones the row may keep whole (the current stage of several, a dial that warns). A dial never moves in or out of a box, so a change of its warning keeps its instance. */
 export function dialBoxOf(dial: { id: string; current?: boolean; warn?: object }): { key: string; measured: boolean } {

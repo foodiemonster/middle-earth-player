@@ -5,6 +5,8 @@ import { str } from "../kit.ts";
 const bounds = (min: unknown, max: unknown): string => [typeof min === "number" ? `at least ${min}` : "", typeof max === "number" ? `at most ${max}` : ""].filter((part) => part !== "").join(" and ");
 
 export const FAMILY_CONDITION_TEMPLATES: ConditionTemplates = {
+  eventsPlayedThisRound: (c) => ({ text: `the acting player has played ${c.max === 1 ? "no more than 1 event card" : `at most ${str(c.max)} event cards`} from their hand this round, the event just played included`, read: ["max"] }),
+  sideQuestDefeated: (c) => ({ text: `the side quest "${str(c.quest)}" was defeated (a defeated side quest flipped into its Clue, which stays in play or not)`, read: ["quest"] }),
   engagedWithActor: () => ({ text: "this card is an enemy engaged with the acting player", read: [] }),
   hideFailed: (c) => ({ text: `the acting player failed a Hide test in the current ${c.scope === "round" ? "round" : "phase"}`, read: ["scope"] }),
   lastHideFailed: () => ({ text: "the last Hide test the running effect made was failed (false before it has made one)", read: [] }),
@@ -23,9 +25,11 @@ export const FAMILY_CONDITION_TEMPLATES: ConditionTemplates = {
     text: `${[
       typeof c.flippedAtMost === "number" ? `at most ${c.flippedAtMost} of the Island Map's double-sided (Uncharted) locations are flipped over to the location side` : "",
       c.movedRight === true ? "the last travel went to the right" : "",
+      c.movedFromHost === true ? "that travel left the card this one is attached to" : "",
+      typeof c.activeRow === "number" ? `the active location is in the ${["top", "middle", "bottom"][c.activeRow] ?? "top"} row of the Island Map` : "",
       typeof c.revealed === "object" && c.revealed !== null ? `at least ${str((c.revealed as { min?: unknown }).min)} copies of the card with code ${str((c.revealed as { code?: unknown }).code)} are in the game and not secrets under a Temple location` : "",
     ].filter((part) => part !== "").join(", and ")}`,
-    read: ["flippedAtMost", "movedRight", "revealed"],
+    read: ["flippedAtMost", "movedRight", "movedFromHost", "activeRow", "revealed"],
   }),
   discoverUnavailable: () => ({ text: "the active location has no Discover keyword to resolve (none printed, or the keyword is ignored)", read: [] }),
   fromStaging: () => ({ text: "the engagement the Forced effect answers was from the staging area (known only in a game with ships)", read: [] }),
@@ -48,6 +52,7 @@ export const FAMILY_CONDITION_TEMPLATES: ConditionTemplates = {
   questProgress: () => ({ text: "the current quest card has progress on it", read: [] }),
   playerUnengaged: () => ({ text: "some living player has no enemy engaged with them", read: [] }),
   otherLocationInPlay: () => ({ text: "some location other than this card is in the staging area or is the active location", read: [] }),
+  grappledSelf: () => ({ text: "an enemy is grappled with this card", read: [] }),
   locationThreat: (c) => ({ text: `a location in play with the trait ${str(c.trait)} has a total Threat of at least ${str(c.min)}, its grappled enemies' Threat included`, read: ["trait", "min"] }),
   hasWizardry: () => ({ text: "the active location prints a Wizardry line (false with no active location)", read: [] }),
   encounterPlacedOnStage: () => ({ text: "the encounter deck placed at least 1 progress on the current quest stage itself as the result of questing in the quest resolution just made (progress the active location took does not count; false while no quest has resolved under Defense)", read: [] }),
@@ -58,6 +63,8 @@ export const FAMILY_CONDITION_TEMPLATES: ConditionTemplates = {
 };
 
 export const FAMILY_CONDITION_TEMPLATE_SAMPLES: Samples = {
+  eventsPlayedThisRound: [{ kind: "eventsPlayedThisRound", max: 1 }],
+  sideQuestDefeated: [{ kind: "sideQuestDefeated", quest: "Quiet the Spirits" }],
   engagedWithActor: [{ kind: "engagedWithActor" }],
   hideFailed: [{ kind: "hideFailed", scope: "round" }, { kind: "hideFailed", scope: "phase" }],
   lastHideFailed: [{ kind: "lastHideFailed" }],
@@ -72,7 +79,7 @@ export const FAMILY_CONDITION_TEMPLATE_SAMPLES: Samples = {
   byPlayerCard: [{ kind: "byPlayerCard" }],
   controlledByPlayers: [{ kind: "controlledByPlayers" }],
   stagingThreat: [{ kind: "stagingThreat", max: 3 }],
-  island: [{ kind: "island", flippedAtMost: 4, movedRight: true, revealed: { code: "11199", min: 1 } }],
+  island: [{ kind: "island", flippedAtMost: 4, movedRight: true, movedFromHost: true, activeRow: 1, revealed: { code: "11199", min: 1 } }],
   discoverUnavailable: [{ kind: "discoverUnavailable" }],
   fromStaging: [{ kind: "fromStaging" }],
   exhaustedToDefend: [{ kind: "exhaustedToDefend" }],
@@ -95,6 +102,7 @@ export const FAMILY_CONDITION_TEMPLATE_SAMPLES: Samples = {
   playerUnengaged: [{ kind: "playerUnengaged" }],
   otherLocationInPlay: [{ kind: "otherLocationInPlay" }],
   locationThreat: [{ kind: "locationThreat", trait: "Ship", min: 9 }],
+  grappledSelf: [{ kind: "grappledSelf" }],
   hasWizardry: [{ kind: "hasWizardry" }],
   encounterPlacedOnStage: [{ kind: "encounterPlacedOnStage" }],
   damageHere: [{ kind: "damageHere", max: 0 }],

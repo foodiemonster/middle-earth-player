@@ -42,7 +42,7 @@ export const renderPick: PickRenderer = (value, ctx) => {
   note(["from"], typeof pick.from === "string" ? (FROM[pick.from] ?? pick.from) : null);
   note(["top"], typeof pick.top === "number" ? (pick.from === "discard" ? `among the top ${pick.top} cards of each player's own discard pile` : `among the top ${pick.top}`) : null);
   note(["bottom"], typeof pick.bottom === "number" ? `among the bottom ${pick.bottom}` : null);
-  note(["staging"], pick.staging === true ? "or in the staging area" : null);
+  note(["staging"], pick.staging === true ? (pick.type === "location" ? "or in the staging area or the active location (the Island Map's cards outside the staging area included)" : "or in the staging area") : null);
   note(["riddleArea"], pick.riddleArea === true ? "in the riddle area: stage 2, Gollum, Bilbo Baggins and the Ring on him (while stage 2 is there)" : null);
   note(["stagingArea"], pick.stagingArea === "shared" ? "in the shared staging area (the one stage 2B deals out)" : pick.stagingArea === "any" ? "in any player's staging area" : pick.stagingArea === "own" ? "in the chooser's own staging area (the only one while the stages are not separate)" : null);
   note(["otherArea"], pick.otherArea === true ? "whose staging area is a different one from the chooser's (every other player while the areas are not separate)" : null);
@@ -51,6 +51,7 @@ export const renderPick: PickRenderer = (value, ctx) => {
   note(["deckHasCards"], pick.deckHasCards === true ? "whose deck holds a card" : null);
   note(["atStage"], pick.atStage === true ? "at the acting player's staging area (every area before they are separate)" : null);
   note(["playerCard"], pick.playerCard === true ? "that is a player card" : pick.playerCard === false ? "that is an encounter card" : null);
+  note(["onSubject"], pick.onSubject === true ? "attached to the card the answered event is about" : null);
   note(["stagingOnly"], pick.stagingOnly === true ? "in the staging area only" : null);
   note(["onCharacter"], pick.onCharacter === true ? "including the ones an encounter card attached to a character" : null);
   note(["highestThreatPlusRemaining"], pick.highestThreatPlusRemaining === true ? "with the highest sum of its current Threat and its remaining quest points (the quest points less the progress on it; a tie is the chooser's)" : null);
@@ -86,6 +87,7 @@ export const renderPick: PickRenderer = (value, ctx) => {
   note(["minCost"], typeof pick.minCost === "number" ? `with a printed cost of at least ${pick.minCost} (a card with no printed cost never matches)` : null);
   note(["highestCost"], pick.highestCost === true ? "with the highest printed cost of those (no printed cost counts as 0; ties: the chooser decides)" : null);
   note(["highestThreat"], pick.highestThreat === true ? (pick.type === "player" ? "with the highest threat among the players still in the game (ties: the chooser decides)" : "with the highest current Threat of those (no Threat counts 0; ties: the chooser decides)") : null);
+  note(["mostResources"], pick.mostResources === true ? "holding the most resource tokens of those (ties: the chooser decides)" : null);
   note(["highestAttack"], pick.highestAttack === true ? "with the highest Attack of those, as the table shows it (ties: the chooser decides)" : null);
   note(["notHost"], pick.notHost === true ? "other than the card this card is attached to" : null);
   note(["lowestThreat"], pick.lowestThreat === true ? "with the lowest Threat of those (ties: the chooser decides)" : null);
@@ -124,6 +126,7 @@ export const renderPick: PickRenderer = (value, ctx) => {
   note(["keyword"], typeof pick.keyword === "string" ? (pick.keyword === "gainedAmbush" ? "that has the ambush keyword because a card gave it (the round's first enemy revealed, even one that prints Ambush)" : `with the ${pick.keyword} keyword, printed or gained`) : null);
   note(["safe"], pick.safe === true ? "with the safe keyword" : null);
   note(["isSource"], pick.isSource === true ? "that is this card itself" : null);
+  note(["notSource"], pick.notSource === true ? "other than this card itself" : null);
   note(["reanimated"], pick.reanimated === true ? "that is a Reanimated Dead" : null);
   note(["allInPlay"], pick.allInPlay === true ? "in play, attachments on any card (quest cards, enemies, characters) and the staging area and active location included, shadow cards not" + (pick.type === "enemy" && pick.trait === "Orc" ? "; an Orc enemy in the Orcs' area counts, at the same stage and at another" : "") : null);
   note(["guardsCaptive"], pick.guardsCaptive === true ? "that holds a captive (a character or objective attached to it: it is guarding an objective)" : pick.guardsCaptive === false ? "that holds no captive" : null);
@@ -135,6 +138,7 @@ export const renderPick: PickRenderer = (value, ctx) => {
   note(["inOrcsArea"], pick.inOrcsArea === true ? "in the Orcs' area (the area zone while the players are at another stage than the Orcs, the staging area at the same stage)" : null);
   note(["copyOfDefender"], pick.copyOfDefender === true ? "with the title of the defending character" : null);
   note(["timeCounter"], pick.timeCounter === true ? "with the Time keyword and a time counter on it" : null);
+  note(["minWillpower"], typeof pick.minWillpower === "number" ? `with ${pick.minWillpower} or more Willpower now (counted with every bonus and penalty, as the effect resolves)` : null);
   note(["minDamage"], typeof pick.minDamage === "number" ? `with at least ${pick.minDamage} damage on it` : null);
   note(["aboveThreat"], pick.aboveThreat === true ? "with an engagement cost higher than the chooser's threat" : null);
   note(["on"], onWords(pick.on));

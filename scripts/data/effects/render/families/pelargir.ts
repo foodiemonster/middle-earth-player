@@ -51,9 +51,27 @@ export const PELARGIR_TEMPLATES: Templates = {
   }),
   RevealSetAside: (i) => ({ text: `the set-aside card with the Trait ${str(i.trait)} is revealed by the actor as an encounter card (its Doomed, When Revealed effects, Surge and the effects that hear a reveal resolve) and so added to the staging area; with none set aside nothing happens`, read: ["trait"] }),
   RevealUnderworld: (i) => ({
-    text: `the top card of the underworld deck is revealed in full (its When Revealed effects, Surge and Doomed resolve) and added to the staging area${i.discardTrait != null ? `; a card with the Trait ${str(i.discardTrait)} is placed in the encounter discard pile instead` : ""}; with the deck empty nothing happens`,
-    read: ["discardTrait"],
+    text: `the top card of the underworld deck is revealed in full (its When Revealed effects, Surge and Doomed resolve) and added to the staging area${i.discardTrait != null ? `; a card with the Trait ${str(i.discardTrait)} is placed in the encounter discard pile instead` : ""}${i.discardType != null ? `; a card of the type ${str(i.discardType)} is placed in the encounter discard pile instead` : ""}; with the deck empty nothing happens`,
+    read: ["discardTrait", "discardType"],
   }),
+  ShuffleIntoUnderworld: (i, ctx) => ({
+    text: `${i.pick != null ? `each card among ${pck(i.pick, ctx)}` : cardRef(str(i.card))} goes facedown into the underworld deck, out of play: it leaves play, so its damage, its tokens and its attachments leave with it; then the underworld deck is shuffled once with the game's seed; with no such card nothing happens`,
+    read: ["card", "pick"],
+  }),
+  StackUnderActive: (i) => ({
+    text: `${i.card != null ? cardRef(str(i.card)) : "this card"} goes facedown under the active location, out of play (its damage, tokens and attachments leave with it); when that location leaves play it is revealed again as a card of the stack and added to the staging area; with no active location nothing happens`,
+    read: ["card"],
+  }),
+  RevealRemoved: (i) => ({
+    text: `${i.clearsSource === true ? "every progress and resource token comes off this card first, even when no card is left to reveal; then " : ""}one card with the Trait ${str(i.trait)} among the cards removed from the game, chosen with the game's seed, is revealed by the actor as an encounter card (its When Revealed effects, Surge and Doomed resolve) and so added to the staging area; with none left nothing is revealed`,
+    read: ["trait", "clearsSource"],
+  }),
+  RevealStackUnder: () => ({ text: "each facedown card under this card is revealed in full by the actor, one at a time (the first one first, each resolving before the next starts: its When Revealed effects, Surge and Doomed) and so added to the staging area; with none nothing happens", read: [] }),
+  TopUpResources: (i) => ({
+    text: `each hero in play, any player's, that holds fewer than ${String(i.amount)} resources is given the missing ones, so it holds ${String(i.amount)} (a hero with ${String(i.amount)} or more is left as it is; a hero that cannot gain resources from card effects gains none)`,
+    read: ["amount"],
+  }),
+  TriggerProwl: () => ({ text: "the Prowl of each enemy engaged with the acting player is triggered, one enemy after the other, the one that engaged him first coming first, as the enemy's own Prowl record does (the players discard resources as a group); an enemy with no Prowl adds nothing", read: [] }),
   ShuffleUnderworldIntoEncounterDeck: () => ({ text: "every card of the underworld deck is shuffled into the encounter deck; the cards stacked under locations stay there, and a later Underworld takes nothing", read: [] }),
   RevealTopThenDiscard: () => ({
     text: "the top card of the encounter deck (the discard pile is shuffled back first when the deck is empty) goes faceup to the encounter discard pile and never enters play; its Doomed, When Revealed effects and Surge resolve, and a card that hears \"revealed from the encounter deck\" hears it",
@@ -109,8 +127,24 @@ export const PELARGIR_TEMPLATES: Templates = {
     read: ["who", "resolve", "shadow"],
   }),
   TurnHiddenCard: (i) => ({
-    text: `the acting player chooses a player who holds a hidden card (no choice with one) and one of that player's hidden cards, picked blind with the game's seed, is turned faceup for him: an enemy${i.damageEnemy != null ? ` takes ${String(i.damageEnemy)} damage first, and one destroyed never engages; otherwise it` : ""} engages him at once whatever its engagement cost, a treachery or a location is discarded unresolved`,
-    read: ["damageEnemy", "seat"],
+    text: `${i.own === true ? "the acting player turns 1 hidden card of his own play area faceup (no choice of player), picked blind with the game's seed" : "the acting player chooses a player who holds a hidden card (no choice with one) and one of that player's hidden cards, picked blind with the game's seed, is turned faceup for him"}: an enemy${i.damageEnemy != null ? ` takes ${String(i.damageEnemy)} damage first, and one destroyed never engages; otherwise it` : ""} engages him at once whatever its engagement cost, a treachery or a location is discarded unresolved${i.markTreachery === true ? "; X, for the steps after this one, is 1 when the card turned was a treachery and 0 when it was not (or when no card was turned)" : ""}`,
+    read: ["damageEnemy", "seat", "own", "markTreachery"],
+  }),
+  TakeSourceAsHidden: () => ({
+    text: "this enemy, which the damage just canceled would have hit, leaves play and goes facedown into the play area of a player chosen at random with the game's seed, as the last hidden card he holds, with no tokens, shadow cards or attachments: it is not destroyed, even by lethal damage, because the damage is canceled before any damage is placed on it",
+    read: [],
+  }),
+  TurnThenTakeHidden: () => ({
+    text: "each player, first player first, turns each hidden card he holds faceup (every player's list is taken before any card is turned, as when each player turns his cards); then each player takes as many hidden cards as he turned, one at a time from the encounter deck as any hidden card is taken; the cards taken are not turned again",
+    read: [],
+  }),
+  TakeHiddenCountOf: (i, ctx) => ({
+    text: `the acting player takes ${amt(i.amount, ctx)} hidden card(s), the number read once as the effect starts: the top card(s) of the encounter deck are set aside facedown in his play area, unseen and not revealed; with the deck and the discard pile empty no card is taken`,
+    read: ["amount"],
+  }),
+  RemoveHeroesFromQuest: (i, ctx) => ({
+    text: `the acting player removes ${amt(i.amount, ctx)} of the heroes he controls that are committed to the quest from the quest (only heroes, never allies; he chooses each one, and as many as he has when he has fewer; the number is read once as the effect starts)`,
+    read: ["amount"],
   }),
   DiscardHiddenCard: (i) => ({ text: `${i.who === "firstPlayer" ? "the first player" : "the acting player"} discards 1 hidden card chosen at random, unseen, to the encounter discard pile: it is not turned faceup, so nothing engages and no When Revealed effect resolves; with none nothing happens`, read: ["who"] }),
   HoldUnderStage: (i) => ({ text: `each card in play with code ${codeList(i.codes)} is placed under this stage: still in play, controlled by no player, committed to nothing; its text cannot be used and its leaving play is not announced`, read: ["codes"] }),
@@ -152,7 +186,13 @@ export const PELARGIR_SAMPLES: Samples = {
   HideOneAside: [{ verb: "HideOneAside", codes: ["06015", "06016", "06017"] }],
   TakeUnderworld: [{ verb: "TakeUnderworld", amount: 2, host: "self" }, { verb: "TakeUnderworld", amount: 1, host: "activeLocation" }],
   RevealSetAside: [{ verb: "RevealSetAside", trait: "Plot" }],
-  RevealUnderworld: [{ verb: "RevealUnderworld", discardTrait: "Clue" }],
+  RevealUnderworld: [{ verb: "RevealUnderworld", discardTrait: "Clue" }, { verb: "RevealUnderworld", discardType: "objective" }],
+  ShuffleIntoUnderworld: [{ verb: "ShuffleIntoUnderworld", card: "subject" }, { verb: "ShuffleIntoUnderworld", pick: { type: "objective", control: "any", trait: "Clue", stagingOnly: true } }],
+  StackUnderActive: [{ verb: "StackUnderActive" }, { verb: "StackUnderActive", card: "subject" }],
+  RevealRemoved: [{ verb: "RevealRemoved", trait: "Plot" }, { verb: "RevealRemoved", trait: "Plot", clearsSource: true }],
+  RevealStackUnder: [{ verb: "RevealStackUnder" }],
+  TopUpResources: [{ verb: "TopUpResources", amount: 5 }],
+  TriggerProwl: [{ verb: "TriggerProwl" }],
   ShuffleUnderworldIntoEncounterDeck: [{ verb: "ShuffleUnderworldIntoEncounterDeck" }],
   RevealTopThenDiscard: [{ verb: "RevealTopThenDiscard" }],
   PickRandom: [{ verb: "PickRandom", pick: { type: "ally", control: "any", controlledBy: "firstPlayer" } }],
@@ -161,7 +201,11 @@ export const PELARGIR_SAMPLES: Samples = {
   DamageCardThenSetX: [{ verb: "DamageCardThenSetX", amount: 1, value: 1 }],
   TakeHiddenCard: [{ verb: "TakeHiddenCard" }, { verb: "TakeHiddenCard", who: "firstPlayer", amount: 2 }],
   TurnHiddenCards: [{ verb: "TurnHiddenCards", who: "actor" }, { verb: "TurnHiddenCards", who: "firstPlayer", resolve: true }, { verb: "TurnHiddenCards", who: "eachPlayer", shadow: true }],
-  TurnHiddenCard: [{ verb: "TurnHiddenCard", damageEnemy: 3 }],
+  TurnHiddenCard: [{ verb: "TurnHiddenCard", damageEnemy: 3 }, { verb: "TurnHiddenCard", own: true, markTreachery: true }],
+  TakeSourceAsHidden: [{ verb: "TakeSourceAsHidden" }],
+  TurnThenTakeHidden: [{ verb: "TurnThenTakeHidden" }],
+  TakeHiddenCountOf: [{ verb: "TakeHiddenCountOf", amount: { count: { type: "hero", control: "you", committed: true } } }],
+  RemoveHeroesFromQuest: [{ verb: "RemoveHeroesFromQuest", amount: { hidden: "own" } }],
   DiscardHiddenCard: [{ verb: "DiscardHiddenCard", who: "firstPlayer" }],
   HoldUnderStage: [{ verb: "HoldUnderStage", codes: ["06132", "06133"] }],
   GainControlOfSelf: [{ verb: "GainControlOfSelf" }],
@@ -181,6 +225,7 @@ export const PELARGIR_SAMPLES: Samples = {
 };
 
 export const PELARGIR_STAT_NOTES: Readonly<Record<string, string>> = {
+  leftoverProgressHere: " (held by the location the players chose, which may lie in the staging area, be the active location or lie in a player's play area, until the end of the phase: when the players quest successfully, the progress made beyond the active location's quest points, which would go on the current quest, goes on this location instead, and it is explored if it then holds its quest points; with no active location, or a quest that is not successful, nothing changes)",
   damageToScroll: " (the damage its attack deals to the defending player's characters goes to the hero the card holding takesAttackDamage is attached to instead, if a hero holds it; with none the damage stays where it was assigned)",
   takesAttackDamage: " (the hero it is attached to takes the damage of an attack whose enemy holds damageToScroll)",
   engagedOptionally: " (marker: the player chose this enemy in the optional engagement step; set before the engagement is announced, in a game with a card that reads it)",
@@ -209,5 +254,8 @@ export const PELARGIR_STAT_NOTES: Readonly<Record<string, string>> = {
   cannotLeavePlay: " (held by a Captain enemy while its stage is current: it cannot leave play unless destroyed; a pick that feeds a discard, a shuffle, a return to a hand or deck, the victory display or a removal from the game does not offer it, the staging area shuffled into the encounter deck leaves it where it is, and a settle sweep puts it back in the staging area if an effect with no pick moved it out of play)",
   shieldedByBodyguard: " (held by each Captain enemy while a Morgul Bodyguard is in play: damage assigned to it, however it comes, is placed on the Bodyguard in play with the most damage, the first in play on a tie, before the Captain's own limits apply)",
   attackSwitched: " (held by the attacking enemy until the end of the attack: the attack deals no damage and no shadow card still facedown resolves; the attack's end engages the next player and starts an immediate attack)",
+  moreStagingThreat: " (the Threat of the staging area is raised by this amount, read again each time the Threat is needed)",
+  barsResourcelessHeroes: " (held by an enemy: a hero with no resources cannot be declared as an attacker against it or as the defender of its attack; an ally can)",
+  optionalEngageResources: " (held by an enemy: a player whose heroes hold fewer than this many resources cannot optionally engage it; the payment is its own Forced record)",
   firstEnemyNoted: " (held by the table until the end of the round: an enemy was already marked firstEnemy this round)",
 };

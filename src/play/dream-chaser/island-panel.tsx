@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, type ComponentRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { CloseButton } from "../../ui/buttons.tsx";
-import { COLS, LEGEND, ROWS, TEMPLE_LABEL_WORD, standingWords, tileMarks, type IslandCell, type IslandFit, type IslandReadout, type IslandState } from "./island-table.ts";
+import { LEGEND, ROWS, TEMPLE_LABEL_WORD, standingWords, tileMarks, type IslandCell, type IslandFit, type IslandReadout, type IslandState } from "./island-table.ts";
 import { useUiScale } from "../../ui/ui-scale.ts";
 import { useTableTokens } from "../../ui/use-table-tokens.ts";
 import { withAlphaHex, type TableTokens } from "../../ui/tokens.ts";
@@ -15,6 +15,7 @@ import { usePanelFocus } from "../chrome/use-panel-focus.ts";
 const CLOSE_CLEAR = 44;
 
 export function IslandPanel({ readout, fit, onRead, onClose }: { readout: IslandReadout; fit: IslandFit; onRead: (cardId: string) => void; onClose: () => void }) {
+  const cols = readout.cols;
   const t = useTableTokens();
   const s = useUiScale();
   const beside = fit.layout === "beside";
@@ -46,8 +47,8 @@ export function IslandPanel({ readout, fit, onRead, onClose }: { readout: Island
           <View style={{ gap: fit.gap }}>
             {Array.from({ length: ROWS }, (_, row) => (
               <View key={row} style={{ flexDirection: "row", gap: fit.gap }}>
-                {Array.from({ length: COLS }, (_, col) => {
-                  const cell = readout.cells[row * COLS + col];
+                {Array.from({ length: cols }, (_, col) => {
+                  const cell = readout.cells[row * cols + col];
                   return cell ? <Tile key={cell.id} cell={cell} fit={fit} row={row} col={col} onRead={onRead} /> : null;
                 })}
               </View>
@@ -55,7 +56,7 @@ export function IslandPanel({ readout, fit, onRead, onClose }: { readout: Island
           </View>
         </View>
         <View style={{ width: fit.textW }}>
-          <Text className={beside ? "text-body text-ink" : "text-center text-body text-ink"}>{standingWords(readout)}</Text>
+          <Text className={`${fit.compact ? "text-label" : "text-body"} text-ink${beside ? "" : " text-center"}`}>{standingWords(readout)}</Text>
           <View className="flex-row flex-wrap" style={{ marginTop: 8 * s, gap: 6 * s, columnGap: 10 * s, justifyContent: beside ? "flex-start" : "center" }}>
             {LEGEND.map((item) => (
               <View key={item.state} className="flex-row items-center" style={{ gap: 4 * s }}>

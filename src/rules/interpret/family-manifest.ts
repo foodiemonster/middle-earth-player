@@ -40,6 +40,8 @@ export type TravelHooks = {
   readonly unpayable?: (state: ScenarioState, instruction: Instruction, ctx: ReduceContext, locationId: string) => boolean;
   /** Whether the players may travel to this location although both active slots are taken or the one slot is: it becomes the second active location (Fisherman's Dock, 50223:A:2). Asked only when no slot is free. */
   readonly second?: (state: ScenarioState, locationId: string) => boolean;
+  /** A rule that interrupts the travel to this location ("When the players would travel to Shrine to Morgoth, ...", 904701:A:3): the state after the interrupt's effects, or null when none applies. The travel then does not happen; the players choose again. */
+  readonly divert?: (state: ScenarioState, ctx: ReduceContext, locationId: string, steps: EngineStep[]) => ScenarioState | null;
 };
 
 /** Whether a family bars playing a card, or putting it into play (`putting`), from the hand or by an effect: true bars it. Asked after the core's own bars. */
@@ -76,7 +78,7 @@ export type AttachedHook = (state: ScenarioState, id: string, host: string, ctx:
  * A hook that replaces the damage also takes its step out of `steps`, the intent's log, and adds its own (Protect the Villagers, `pelargir`). */
 export type CombatHooks = {
   readonly defense?: (state: ScenarioState, defender: PrintedCard, cards: ReadonlyMap<string, PrintedCard>, defenderId: string) => string | null;
-  readonly attack?: (state: ScenarioState, enemyId: string, attacker: PrintedCard, target: PrintedCard, attackerId: string) => string | null;
+  readonly attack?: (state: ScenarioState, enemyId: string, attacker: PrintedCard, target: PrintedCard, attackerId: string, cards: ReadonlyMap<string, PrintedCard>) => string | null;
   readonly undefended?: (state: ScenarioState, candidates: () => readonly string[], cards: ReadonlyMap<string, PrintedCard>) => readonly string[];
   readonly damaged?: (before: ScenarioState, after: ScenarioState, ctx: ReduceContext, steps: EngineStep[]) => ScenarioState;
 };
@@ -112,6 +114,8 @@ export type RulesFamily = {
   /** Every verb `run` answers, so a test can check them against the verbs the catalog side declares. */
   readonly verbs: readonly Instruction["verb"][];
   readonly run: Runner;
+  /** Asked before any family's `run` for every instruction: a state means the family took the instruction in place of the verb's own run, null leaves it to the verbs (a card that replaces the removal of progress, families/nightmare/progress-redirect.ts). */
+  readonly before?: Runner;
   /** The verbs of `verbs` that act on the areas themselves, so they run on the whole state, not on the acting seat's view of it (runInstruction in interpret.ts). */
   readonly wholeState?: readonly Instruction["verb"][];
   /** Optional hooks into the core; each is called through rulesFamilies() (src/rules/interpret/family-hooks.ts), in list order unless the hook says otherwise. */

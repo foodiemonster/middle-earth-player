@@ -30,13 +30,15 @@ const TIMING: Readonly<Record<string, string>> = {
 };
 
 // Events that name one card: a record with no subject hears them only when they are about its own card (src/rules/windows/listen.ts, hears).
-const ABOUT_ONE_CARD: ReadonlySet<string> = new Set(["questDefeated", "lastTimeCounterRemoved", "flipped", "leftPlay", "traveled"]);
+const ABOUT_ONE_CARD: ReadonlySet<string> = new Set(["questDefeated", "questDefeating", "lastTimeCounterRemoved", "flipped", "leftPlay", "traveled"]);
 
 // Each trigger as the moment it fires, with its lead word (src/catalog/effect-schema.ts, triggerSchema, says when the engine announces it).
 const TRIGGER: Readonly<Record<string, string>> = {
   questFailed: "after the players quest unsuccessfully",
+  questDefeating: "when a side quest is defeated, while it is still in play (what it holds in force still holds)",
   questDefeated: "after a side quest is defeated (its progress reached its quest points)",
   lastTimeCounterRemoved: "after the last time counter is removed from a card, at the end of the refresh phase or by a card effect",
+  questProgressRemoved: "after progress is removed from the current quest card (the current quest, a side quest when one is; a removal from a location is not heard); X is the number of progress just removed",
   timeCounterRemoved: "after a time counter is removed from the current quest, at the end of the refresh phase or by a card effect",
   afterStageRevealed: "after a quest stage is revealed and its When Revealed effects have resolved, a parallel stage that replaces the stage before fires it too; the flip of the opening stage in the Setup does not",
   charactersRescued: "after any number of captives are rescued (once for everything one effect rescued; heard by the main quest stage)",
@@ -45,6 +47,7 @@ const TRIGGER: Readonly<Record<string, string>> = {
   questSucceeded: "after the players quest successfully",
   enemyDestroyed: "after an enemy is destroyed",
   progressReplaced: "after progress that would be placed on the current quest is replaced by the stage's flag (X is that progress: the amount that would have gone on the quest)",
+  progressPlaced: "after progress is placed on a card in play (X is the amount placed by that one placement)",
   attacks: "when this enemy attacks, before the defender is declared",
   revealed: "after a card is revealed",
   engaged: "after an enemy engages a player (by an engagement check, or by an effect that engages it or puts it into play engaged; a move to another player is heard only when its effect announces it)",
@@ -66,6 +69,7 @@ const TRIGGER: Readonly<Record<string, string>> = {
   stagingStepBegins: "when the staging step begins, before the first card is revealed",
   becameActive: "after this location becomes the active location",
   orcsStageDefeated: "when the Orcs' stage in play is defeated, checked at once and before the Orcs advance to their next stage (only the defeated stage's own record hears it, so a loss line reads the defeat of its own stage and no other)",
+  becameUnconscious: "after a character is made unconscious (heard about that character)",
   lost: "when the \"Lost:\" effects are triggered (only a card effect triggers them; each faceup card in play with a Lost line hears it, a shadow card does not)",
   progressWouldBePlaced: "before progress is placed on this location (the whole placement, the effect's X, waits for this effect)",
   progressPlacedOnSelf: "after progress is placed on this card, the placement that explores it included (X is the amount placed; the card may have left play)",

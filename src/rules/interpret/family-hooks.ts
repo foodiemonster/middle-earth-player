@@ -51,6 +51,7 @@ type Hooked = {
   readonly forced: readonly RulesFamily[];
   readonly unpayable: readonly RulesFamily[];
   readonly second: readonly RulesFamily[];
+  readonly divert: readonly RulesFamily[];
   readonly play: readonly RulesFamily[];
   readonly playReason: readonly RulesFamily[];
   readonly revealed: readonly RulesFamily[];
@@ -78,6 +79,7 @@ function hooked(families: readonly RulesFamily[]): Hooked {
       forced: families.filter((family) => family.travel?.forced != null),
       unpayable: families.filter((family) => family.travel?.unpayable != null),
       second: families.filter((family) => family.travel?.second != null),
+      divert: families.filter((family) => family.travel?.divert != null),
       play: families.filter((family) => family.play != null),
       playReason: families.filter((family) => family.playReason != null),
       revealed: families.filter((family) => family.revealed != null),
@@ -142,6 +144,15 @@ export function familyMayTravel(state: ScenarioState, ctx: ReduceContext, famili
 export function familyTravelSecond(state: ScenarioState, locationId: string, families: readonly RulesFamily[] = active()): boolean {
   for (const family of hooked(families).second) if (family.travel?.second?.(state, locationId) === true) return true;
   return false;
+}
+
+/** The state after a family's interrupt of the travel to the location (904701:A:3), or null when no family interrupts it. */
+export function familyTravelDivert(state: ScenarioState, ctx: ReduceContext, locationId: string, steps: EngineStep[], families: readonly RulesFamily[] = active()): ScenarioState | null {
+  for (const family of hooked(families).divert) {
+    const diverted = family.travel?.divert?.(state, ctx, locationId, steps);
+    if (diverted) return diverted;
+  }
+  return null;
 }
 
 /** The locations beyond staging that the families let the players travel to; the same empty list when none adds one. */
@@ -282,9 +293,9 @@ export function familyAttackDamaged(before: ScenarioState, after: ScenarioState,
 }
 
 /** Why a family bars the attacker from being declared against the enemy, or null (the first family's reason). */
-export function familyAttackReason(state: ScenarioState, enemyId: string, attacker: PrintedCard, target: PrintedCard, attackerId: string, families: readonly RulesFamily[] = active()): string | null {
+export function familyAttackReason(state: ScenarioState, enemyId: string, attacker: PrintedCard, target: PrintedCard, attackerId: string, cards: ReadonlyMap<string, PrintedCard>, families: readonly RulesFamily[] = active()): string | null {
   for (const family of hooked(families).combat) {
-    const reason = family.combat?.attack?.(state, enemyId, attacker, target, attackerId);
+    const reason = family.combat?.attack?.(state, enemyId, attacker, target, attackerId, cards);
     if (reason) return reason;
   }
   return null;

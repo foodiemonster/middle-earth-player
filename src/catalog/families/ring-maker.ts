@@ -22,7 +22,17 @@ const VERBS = [
   verbFlags(z.strictObject({ verb: z.literal("ShuffleIntoOutOfPlayDecks"), once: z.string().min(1), perOtherPlayer: z.string().min(1), ...when }), { setupRuns: "top" }),
   // "Reveal the top card of each player's out-of-play deck" (07029:A:1) and "Searches X" (07027:A:2, 07028:A:1): the actor reveals the top `amount` cards of its out-of-play deck (all it holds). Each enemy is added to the staging area, not revealed; any other card is discarded to its owner's discard pile.
   // With `chooseForHand` the actor picks one of the other cards for its hand first. The deck is not shuffled. `revealed` is the verb's own note of the cards it asked about.
-  z.strictObject({ verb: z.literal("RevealOutOfPlay"), amount: positiveAmountSchema, chooseForHand: z.literal(true).optional(), revealed: z.array(z.string()).optional(), ...when }),
+  // `discardAll`: every card taken is discarded, an enemy too, and each enemy then joins the staging area, counted as added for the `noneReturned` condition ("Each player discards the top 3 cards of his out-of-play deck. Add each enemy discarded this way to the staging area. If no
+  // enemies are added ... gains surge", 902907:A:1).
+  z.strictObject({ verb: z.literal("RevealOutOfPlay"), amount: positiveAmountSchema, chooseForHand: z.literal(true).optional(), discardAll: z.literal(true).optional(), revealed: z.array(z.string()).optional(), ...when }),
+  // "Each player shuffles 1 copy of Vigilant Orc into his out-of-play deck" (902901:A:2): each seat puts one set-aside copy with this `code` into its out-of-play deck, facedown, and the deck is shuffled; the other copies stay aside. Run in the setup card's Setup, before the quest card's Setup makes the decks: CreateOutOfPlayDecks keeps a pile that holds cards and ShuffleIntoOutOfPlayDecks shuffles it.
+  z.strictObject({ verb: z.literal("ShuffleCopyIntoOutOfPlayDecks"), code: z.string().min(1), ...when }),
+  // "Choose an out of play Orc enemy, either set aside or in the victory display" (902906:A:1): the acting seat chooses among the enemies with this Trait that are set aside or in the victory display; the card becomes the last picked card (AddPickedToStaging adds it). With none the
+  // effect is short, so a "Then" step is not attempted (the `thenResolves` condition).
+  z.strictObject({ verb: z.literal("PickOutOfPlayEnemy"), trait: z.string().min(1), ...when }),
+  // "The player who controls that hero unattaches Mugash and engages it. Then, Mugash makes an immediate attack" (902909:A:1): the enemy with this title lying attached to a hero as an attachment leaves it and engages the hero's controller; with `attack` it then makes an immediate attack against him,
+  // dealt a shadow card. Nothing happens when it lies on no hero.
+  z.strictObject({ verb: z.literal("EngageAttachedEnemy"), name: z.string().min(1), attack: z.literal(true).optional(), ...when }),
   // "Return Mugash to the staging area" (07025:A:2, 07064:B:2): each enemy lying attached to a card as an attachment (`asAttachment`, AttachEnemyToPicked) with this title goes back to the staging area as an enemy. Mugash anywhere else is not moved.
   z.strictObject({ verb: z.literal("ReturnAttachedEnemy"), name: z.string().min(1), ...when }),
   // "The defending player shuffles 1 random card from his hand into his out-of-play deck" (07026:A:1): the actor puts one random card of its hand, not one that cannot leave the hand, facedown into its out-of-play deck, which is shuffled. An empty hand does nothing.
@@ -76,9 +86,26 @@ const VERBS = [
   z.strictObject({ verb: z.literal("PlaceDestroyedUnder"), code: z.string().min(1), card: cardRefSchema.optional(), ...when }),
   // "Excess damage dealt by this attack must be placed on the active location, if able" (08131:A:3): a Shadow effect marks the attack in progress: the damage beyond the defender's remaining hit points goes on the active location; with none, it is lost.
   z.strictObject({ verb: z.literal("ExcessToActiveLocation"), ...when }),
+  // The Nightmare decks (docs/scenarios/the-ring-maker/the-dunland-trap.md, Nightmare). "Put the topmost enemy in the discard pile into play engaged with you and deal it a shadow card" (903108:A:2): the enemy that lies highest in the encounter discard pile of any trait enters play engaged with the actor (put into play, not revealed); `dealShadow` deals it a shadow card it keeps for its next attack. Nothing happens with no enemy there.
+  z.strictObject({ verb: z.literal("PutTopmostEnemyFromDiscard"), dealShadow: z.literal(true).optional(), ...when }),
+  // "Each player must discard the top 2 cards from the encounter deck and engage each enemy he discarded in this way" (903308:A:2): each enemy among the cards the running effect's DiscardEncounterTop discarded and still in the discard pile enters play engaged with the actor, in the order discarded.
+  z.strictObject({ verb: z.literal("EngageEachDiscarded"), ...when }),
+  // "Wolf Spirit engages the player who controls Key of the Wolf or is engaged with Wolf's Guardian, if able" (903202:A:2 to 903204:A:2): the source Spirit engages a player who has a hero holding the Key with this animal's Trait or an engaged Guardian with it; the first player chooses between two; nothing happens with none or when the Spirit is engaged with one already.
+  z.strictObject({ verb: z.literal("EngageSeatOfKeyOrGuardian"), animal: z.enum(["Boar", "Wolf", "Raven"]), ...when }),
+  // "Remove each time counter from an enemy in play to travel here" (903205:A:2), a Travel cost: every time counter comes off the enemy the Pick before it chose (the first player's choice of an enemy in play with a counter), one at a time (each removal and each last counter is heard). With no counter on any enemy the cost cannot be paid (rr.cost).
+  z.strictObject({ verb: z.literal("RemoveAllEnemyTime"), ...when }),
+  // "While Dark Pathway is the active location, the first treachery card without the printed surge keyword revealed during the quest phase gains surge" (903306:A:1), a constant marker: the first treachery the encounter deck reveals in a quest phase that prints no surge gains it while the marker holds. Read as the card is revealed (families/ring-maker/nightmare-bars.ts); the run does nothing.
+  z.strictObject({ verb: z.literal("FirstTreacheryWithoutSurgeSurges") }),
+  // "Place 1 card from his hand facedown underneath The Orcs' Search" (903505:A:3), "Place Closing In facedown underneath The Orcs' Search" (903508:A:2): the card (`card`, the last picked card by default) goes facedown under the card in play with this code, out of play and still its owner's; an encounter card
+  // being revealed that goes there is no longer discarded by its reveal. A Travel line with it is not payable while the Pick before it finds no card (families/ring-maker/travel.ts).
+  z.strictObject({ verb: z.literal("PlaceCardUnder"), code: z.string().min(1), card: cardRefSchema.optional(), ...when }),
 ] as const;
 
 const TRIGGERS = [
+  // About the seat: it discarded 1 or more cards from its out-of-play deck ("After the engaged player discards any number of cards from his out-of-play deck", 902904:A:1): once for each reveal or discard of the deck, with the number as its amount.
+  "outOfPlayDiscarded",
+  // About no card (every card in play hears it): progress was taken off the current quest card ("After any amount of progress is removed from the current quest", 903005:A:1): once for each removal (Hinder, a card effect, a Shadow effect), with the amount removed as its amount (the effect's X). A removal from a location is not heard.
+  "questProgressRemoved",
   // About the card that has a Scour effect: `TriggerScour` runs its record (08124:A:2, rm.scour). Never announced as an event: the verb resolves the record in a frame of its own.
   "scour",
   // The players control the current trial's Key objective (a hero holds the Key `trialKey` marks), announced at a settle with nothing resolving (08036:B:2 to 08038:B:2).
@@ -89,6 +116,8 @@ const TRIGGERS = [
   "allThreatZero",
   // After a removal of time counters took any off the current quest (08103:A:3, 08104:A:2, 08105:A:1): once for the whole removal, not for each counter, however it came off (the refresh phase, a card effect). An event about no card; a record hears it only in a game that deals one.
   "timeCountersRemoved",
+  // About an enemy: one time counter came off it (903205:A:1), announced for each counter, only in a game that deals a card whose record hears it. The Forced effect of a card that names the enemy as its subject heals it.
+  "enemyTimeCounterRemoved",
 ] as const;
 
 const FLAGS = [
@@ -98,6 +127,14 @@ const FLAGS = [
   "alliesLimit",
   // On a card in a hand: it cannot leave that hand ("Ill Tidings cannot leave that player's hand", 07023:A:1). core/zones.ts moveCard refuses the move; a pick that would discard it and a random discard leave it out (families/wilderland/pick.ts barredFromPlayerDiscard).
   "cannotLeaveHand",
+  // On an enemy: a player with at least this many cards in hand cannot optionally engage it ("cannot be optionally engaged by a player with 3 or more cards in his hand", 902802:A:1; rr.optional-engagement). An engagement check still engages it (families/ring-maker/hand.ts).
+  "optionalEngageHand",
+  // On a Huorn enemy in play (held by Dark Corner of Fangorn in the staging area): it has lost the Hinder keyword, so the Hinder records (the bar on its attack in the combat phase, the progress it removes) read it and do nothing ("each Huorn enemy loses the hinder keyword", 903007:A:1).
+  "losesHinder",
+  // On a Tangled Forest in the staging area (the oldest copy only: the clause does not stack, 903005:A:1): the holder's Forced effect after progress leaves the current quest is the one that acts; the record reads it as a `flag` condition.
+  "removedProgressDamage",
+  // On the table: no card is discarded from a hand ("each player cannot discard cards from his hand", 902807:A:1): an effect, a cost or a random discard that would discard from a hand leaves the card there (families/ring-maker/hand.ts handDiscardBarred; a played event is no discard).
+  "noHandDiscard",
   // On a Hills of Dunland in the staging area: it is the copy whose Forced effect after a draw acts ("this ability does not stack with other copies", 08020:A:1). It is held with `doesNotStack`, so only the oldest copy in the staging area holds it; the Forced effect's condition reads it.
   "huntsOnDraw",
   // On a quest stage (target `self`): the progress placed on it, by questing or a player card effect, is canceled and its record hears it as `progressReplaced` with the amount (08066:B:3; quest/progress-replaced.ts). The active location took its share first.
@@ -114,6 +151,20 @@ const FLAGS = [
   "commitDiscardsRandom",
   // On an Ancient Foundation: it is the copy whose scour effect acts ("this ability does not stack with other copies of Ancient Foundation", 08132:A:1). It is held with `doesNotStack`, so only the oldest copy in play holds it; the scour record's condition reads it.
   "scoursAlone",
+  // On a hero (Cursed Burden, 903207:A:2): it cannot attack or defend against an enemy with the Trait of a Key objective attached to it. Read by the combat hooks (families/ring-maker/nightmare-bars.ts).
+  "keyTraitBar",
+  // On the table (Trial of Ancestors, 903208:A:1): a non-unique character cannot attack an enemy that shares a Trait with the current trial's Key objective.
+  "trialKeyBar",
+  // On a City of Spies in the staging area: it is the copy whose Forced effect acts ("this effect does not stack with other copies of City of Spies", 903305:A:1). Held with `doesNotStack`, so only the oldest copy there holds it; the Forced effect's condition reads it.
+  "spiesOnCommit",
+  // On the table until the end of the phase: the first treachery without printed surge of this quest phase was revealed already (Dark Pathway, 903306:A:1).
+  "pathwayNoted",
+  // On a location in the staging area: each placement of progress on it is at most this much, a placement of 0 staying 0 ("When any amount of progress would be placed on a location in the staging area, reduce that amount to 1", 903501:A:2). The smallest amount held applies. Read by reducedProgress (families/south/locations.ts).
+  "progressPlacementCap",
+  // On the table, while a card in play says so ("Treachery card effects cannot be canceled", 903409:B:3): no Response is offered to cancel the When Revealed or Shadow effect of a treachery card. Read by cancelBarred (families/encounter/cancel.ts).
+  "treacheryUncancelable",
+  // On a location: no player card effect discards it from play ("cannot be discarded from play by player card effect", 903601:A:2). The flag is held while the location holds a time counter. Read by discardTarget (rules/interpret/verbs.ts), as `cannotBeDiscardedByEncounter` is.
+  "cannotBeDiscardedByPlayer",
 ] as const;
 
 export const manifest = { name: "ring-maker", verbs: VERBS, triggers: TRIGGERS, flags: FLAGS } as const satisfies CatalogFamily;

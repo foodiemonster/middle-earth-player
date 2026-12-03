@@ -8,7 +8,8 @@ import type { ReduceContext } from "../../interpret/interpret.ts";
 import type { ScenarioState } from "../../core/state.ts";
 import type { Focus } from "../index.ts";
 import { addCampaignResource, attachSetAsideTo, discardBottom, discardCostlier, discardEncounterTop, eachExhaustsOne, lookAtBottom, mayDiscardShadow, putSetAsideInPlay, removeWillpowerFromQuest, stageLooked, tradeDamageForThreat, travelUnpayable } from "./cards.ts";
-import { addFromGrottoDeck, flipDoubleSided, prepareGrottoDeck, resolveActiveForced } from "./grotto.ts";
+import { addFromGrottoDeck, flipDoubleSided, prepareGrottoDeck, putOnGrottoBottom, resolveActiveForced } from "./grotto.ts";
+import { divertTravel, flipAsActive, limitAttackers, removeCommitted, turnSubjectBack } from "./nightmare.ts";
 import { addLostIslands, addSetAside, addStageProgress, flip, lookAtFacedown, prepareDeck, scramble } from "./deck.ts";
 
 export function run(state: ScenarioState, instruction: Instruction, focus: Focus, ctx: ReduceContext, steps: EngineStep[]): ScenarioState | null {
@@ -23,12 +24,20 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
       return flipDoubleSided(state, instruction, focus, steps);
     case "ResolveActiveForced":
       return resolveActiveForced(state, instruction);
+    case "PutOnGrottoBottom":
+      return putOnGrottoBottom(state, focus, ctx);
     case "AddLostIslands":
       return addLostIslands(state, instruction, focus, ctx);
     case "AddSetAsideLostIsland":
       return addSetAside(state, instruction, focus, ctx);
     case "ScrambleUncharted":
-      return scramble(state, steps, ctx);
+      return scramble(instruction.turnSubject === true ? turnSubjectBack(state, focus, ctx) : state, steps, ctx);
+    case "FlipUnchartedAsActive":
+      return flipAsActive(state, focus, ctx, steps);
+    case "LimitAttackersToPickedCost":
+      return limitAttackers(state, instruction, focus, ctx, steps);
+    case "RemoveCommittedToDiscardedCost":
+      return removeCommitted(state, instruction, focus, ctx, steps);
     case "FlipUncharted":
       return flip(state, instruction, focus, ctx, steps);
     case "LookAtFacedown":
@@ -67,4 +76,4 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
   }
 }
 
-export const manifest: RulesFamily = { name: "uncharted", verbs: ["PrepareUnchartedDeck", "PrepareGrottoDeck", "AddFromGrottoDeck", "FlipDoubleSided", "ResolveActiveForced", "AddLostIslands", "AddSetAsideLostIsland", "ScrambleUncharted", "FlipUncharted", "LookAtFacedown", "AddStageProgress", "PutSetAsideInPlay", "AttachSetAsideTo", "TradeDamageForThreat", "KeepCampaignCard", "AddCampaignResource", "LookAtBottom", "DiscardBottom", "DiscardCostlier", "DiscardEncounterTop", "StageLooked", "RemoveWillpowerFromQuest", "EachExhaustsOne", "MayDiscardShadow"], run, travel: { unpayable: travelUnpayable } };
+export const manifest: RulesFamily = { name: "uncharted", verbs: ["PrepareUnchartedDeck", "PrepareGrottoDeck", "AddFromGrottoDeck", "FlipDoubleSided", "ResolveActiveForced", "PutOnGrottoBottom", "AddLostIslands", "AddSetAsideLostIsland", "ScrambleUncharted", "FlipUncharted", "LookAtFacedown", "AddStageProgress", "PutSetAsideInPlay", "AttachSetAsideTo", "TradeDamageForThreat", "KeepCampaignCard", "AddCampaignResource", "LookAtBottom", "DiscardBottom", "DiscardCostlier", "DiscardEncounterTop", "StageLooked", "RemoveWillpowerFromQuest", "EachExhaustsOne", "MayDiscardShadow", "FlipUnchartedAsActive", "LimitAttackersToPickedCost", "RemoveCommittedToDiscardedCost"], run, travel: { unpayable: travelUnpayable, divert: divertTravel } };

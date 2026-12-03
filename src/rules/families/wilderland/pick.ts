@@ -11,7 +11,7 @@ import { flagged, type ScenarioState } from "../../core/state.ts";
 import { cardsUnder, playerCardsUnder } from "../../core/zones.ts";
 import { guardsTitled, isGuard } from "../objectives/pick.ts";
 import { engagementBarred } from "../quest/engage.ts";
-import { heldInHand } from "../ring-maker/hand.ts";
+import { handDiscardBarred, heldInHand } from "../ring-maker/hand.ts";
 import { heroGuardedBy } from "./carried.ts";
 
 /** Whether a card in a hand is barred from the discards a player card makes (the constant verb Undiscardable) or cannot leave the hand (`cannotLeaveHand`) and `sourceId` is a player card effect: its effect, a cost it takes or a random discard. A game rule or an encounter card's effect is not barred. */
@@ -19,6 +19,8 @@ export function barredFromPlayerDiscard(state: ScenarioState, ctx: ReduceContext
   const card = state.cards[id];
   // A card that cannot leave the hand (Ill Tidings, families/ring-maker/hand.ts) is barred from every discard, whatever the source.
   if (heldInHand(state, id)) return true;
+  // No card is discarded from a hand while the table holds `noHandDiscard` (Isen River, 902807:A:1), whatever the source.
+  if (handDiscardBarred(state)) return true;
   return card != null && constantVerbCodes(ctx, "Undiscardable").has(card.code) && isPlayerCardEffect(state, ctx.cards, sourceId);
 }
 
@@ -45,5 +47,7 @@ export function wilderlandPickMatches(state: ScenarioState, id: string, spec: Pi
   if (spec.engageable && (flagged(state, id, "cannotBeEngaged") || engagementBarred(state, id, at.seat, "engage"))) return false;
   // "Cannot be discarded by player card effects": a pick from the hand that the effect discards leaves the card out. A pick that gives, swaps or moves a card still offers it.
   if (spec.from === "hand" && (at.discards || spec.discarded) && !at.counting && barredFromPlayerDiscard(state, ctx, id, at.sourceId)) return false;
+  // The same for a card in play that holds `cannotBeDiscardedByPlayer` (The Cursed Sword, 905407:A:1).
+  if ((at.discards || spec.discarded) && !at.counting && flagged(state, id, "cannotBeDiscardedByPlayer") && isPlayerCardEffect(state, ctx.cards, at.sourceId)) return false;
   return true;
 }

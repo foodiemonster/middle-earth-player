@@ -37,7 +37,7 @@ const ZONE: Readonly<Record<string, string>> = {
 };
 
 // What a flag a condition reads means where its name would not say it (where the engine sets it).
-const FLAG_WORDS: Readonly<Record<string, string>> = { progressPlacedHere: " (the engine puts it on a side quest when progress is placed on it, until the end of the round; once a round)" };
+const FLAG_WORDS: Readonly<Record<string, string>> = { sideQuestProgressPlaced: " (the engine sets it on the table when progress is placed on any side quest, encounter or player, until the end of the round)", progressPlacedHere: " (the engine puts it on a side quest when progress is placed on it, until the end of the round; once a round)" };
 
 const range = (min: unknown, max: unknown): string => {
   const parts = [typeof min === "number" ? `at least ${min}` : "", typeof max === "number" ? `at most ${max}` : ""].filter((part) => part !== "");
@@ -62,7 +62,8 @@ export const CONDITION_TEMPLATES: Readonly<Record<string, Template>> = {
   less: (c, ctx) => ({ text: `${renderAmount(c.left, ctx, renderPick)} is less than ${renderAmount(c.right, ctx, renderPick)}`, read: ["left", "right"] }),
   subjectExplored: () => ({ text: "the card the event is about had enough progress to be explored", read: [] }),
   x: (c) => ({ text: `X is at least ${str(c.min)} (X is the number the running effect counted; in an after-attack step, the characters the attack destroyed)`, read: ["min"] }),
-  shadowBlank: () => ({ text: "the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about)", read: [] }),
+  shadowBlank: () => ({ text: "the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about; X is how many such cards it held)", read: [] }),
+  attackDestroyed: () => ({ text: "the attack that just ended destroyed at least one character (read when the attack ends, as the event the effect answers)", read: [] }),
   namedFlag: (c) => ({ text: `the card in play titled "${str(c.name)}" holds the flag ${str(c.stat)}`, read: ["name", "stat"] }),
   flag: (c) => ({ text: `${c.holder === "seat" ? "the actor's seat" : c.holder === "table" ? "the table" : "this card"} ${c.is === false ? "does not hold" : "holds"} the flag ${str(c.stat)}${FLAG_WORDS[str(c.stat)] ?? ""}`, read: ["stat", "holder", "is"] }),
   canPick: (c, ctx) => ({ text: `there is a ${renderPick(c.pick, ctx)} to choose`, read: ["pick"] }),
@@ -103,9 +104,11 @@ export const CONDITION_TEMPLATES: Readonly<Record<string, Template>> = {
   onDial: (c) => ({ text: `the actor's threat dial holds a copy of the card with code ${str(c.code)}`, read: ["code"] }),
   canAttachToDial: (c) => ({ text: `a copy of the card with code ${str(c.code)} is set aside and the actor's threat dial holds none`, read: ["code"] }),
   pursuit: (c) => ({ text: `the pursuit value is ${range(c.min, c.max)}`, read: ["min", "max"] }),
-  currentQuest: (c) => ({ text: c.is === "side" ? "the current quest is a side quest" : c.is === "self" ? "this card is the current quest" : "there is a quest card besides the current quest that could be chosen to be the current quest (the main quest card, or an encounter side quest in the staging area)", read: ["is"] }),
+  currentQuest: (c) => ({ text: c.is === "side" ? "the current quest is a side quest" : c.is === "self" ? "this card is the current quest" : c.is === "host" ? "the card this card is attached to is the side quest that is the current quest" : "there is a quest card besides the current quest that could be chosen to be the current quest (the main quest card, or an encounter side quest in the staging area)", read: ["is"] }),
   questProgressNoted: (c) => ({ text: typeof c.min === "number" ? `${c.is === false ? "fewer than " : ""}${c.min} or more progress was placed on the current quest card this quest phase in all (the quest card itself; progress an active location took does not count)` : c.is === false ? "no progress was placed on the current quest card this quest phase (the quest card itself; progress an active location took does not count)" : "progress was placed on the current quest card this quest phase (the quest card itself, the overflow of an explored active location included)", read: ["is", "min"] }),
   currentQuestProgress: (c) => ({ text: c.is === "some" ? "the current quest card holds 1 or more progress" : "the current quest card holds no progress (neither is true while there is no current quest)", read: ["is"] }),
+  holderEngaged: (c) => ({ text: c.seat == null ? "the card holding this stat is engaged with the acting player" : `the card holding this stat is engaged with the player in seat ${str(c.seat)} (the acting player's seat, filled in when the effect resolves)`, read: ["seat"] }),
+  codeExhausted: (c) => ({ text: `the card with code ${str(c.code)} in play is ${c.is === true ? "exhausted" : "ready"} now (read each time the stat is read)`, read: ["code", "is"] }),
   holderExhausted: () => ({ text: "the card holding this stat is exhausted now (read each time the stat is read)", read: [] }),
   versusDefender: (c) => ({ text: `the card holding this stat is an enemy attacking a declared defender${c.ally === true ? " that is an ally" : ""}${typeof c.maxHitPoints === "number" ? ` with ${c.maxHitPoints} or fewer printed hit points` : ""}${typeof c.maxWillpower === "number" ? ` with a current Willpower of ${c.maxWillpower} or less (modifiers counted)` : ""}`, read: ["ally", "maxHitPoints", "maxWillpower"] }),
   defendingAgainst: (c) => ({ text: `the card holding this stat (its host, or this card itself) is the declared defender of the attack against a ${str(c.trait)} enemy`, read: ["trait"] }),

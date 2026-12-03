@@ -71,7 +71,8 @@ const VERBS = [
   // "The players make engagement checks against each enemy in the staging area" (12122:A:1), outside the encounter phase: the engagement checks of rr.engagement-check, pass after pass, until a pass engages
   // no enemy (the tie for the highest engagement cost is the first player's choice). `lower`: "Raider Flagship gets -50 engagement cost during these engagement checks": the enemy with this title checks
   // with `amount` less. `unguardedZero`: "Reduce the engagement cost of each enemy not guarding an objective to 0 during these engagement checks" (17134:A:1): an enemy that holds no captive checks with cost 0. `ordinal` and `engaged` are engine use: the seat the checks are at and whether this pass has engaged an enemy, kept while the first player chooses among tied enemies.
-  z.strictObject({ verb: z.literal("MakeEngagementChecks"), lower: z.strictObject({ name: z.string().min(1), amount: z.number().int().positive() }).optional(), unguardedZero: z.literal(true).optional(), ordinal: z.number().int().min(0).optional(), engaged: z.boolean().optional(), ...when }),
+  // `only: source`: the source enemy alone checks, against each player in turn ("it makes engagement checks against each player", 902209:A:2), and the first player whose threat reaches its engagement cost is engaged.
+  z.strictObject({ verb: z.literal("MakeEngagementChecks"), only: z.literal("source").optional(), lower: z.strictObject({ name: z.string().min(1), amount: z.number().int().positive() }).optional(), unguardedZero: z.literal(true).optional(), ordinal: z.number().int().min(0).optional(), engaged: z.boolean().optional(), ...when }),
   // "Set it aside, out of play" (12123:A:3, 110102:A:3): the source card, wherever it is, goes to the set-aside zone with no damage on it and no controller, so that a set aside copy can be taken again (PutSetAsideInPlay to the actor).
   z.strictObject({ verb: z.literal("SetAsideSelf"), ...when }),
   // "While Belfalas Islet is the active location, the chosen enemy is considered to be out of play" (12129:A:2): the last picked enemy goes facedown under the source location, out of play as any card under a location is
@@ -102,7 +103,8 @@ const VERBS = [
   // "Search the encounter deck and discard pile for each boon and non-Ship burden and shuffle them into the second encounter deck" (11215:B:1, dcce.from-sea-to-land): every boon, and every burden without the
   // trait `exceptBurdenTrait`, found in the encounter deck or its discard pile is marked as carried across: a discard-pile card moves to the deck, and the stage's SetAsideEncounterDeck keeps the marked cards in it
   // while it sets the rest aside. Run while the first deck is still the encounter deck (the Forced effect resolves above the stage's When Revealed, rr.forced).
-  z.strictObject({ verb: z.literal("CarryToSecondDeck"), exceptBurdenTrait: z.string().min(1), ...when }),
+  // `codes` (The City of Corsairs Nightmare, 905401:A:2): the cards with these codes in the encounter deck or its discard pile are carried across too ("each copy of Umbar Bridge and each copy of Inspiring Fury"); `exceptBurdenTrait` then may be left out.
+  z.strictObject({ verb: z.literal("CarryToSecondDeck"), exceptBurdenTrait: z.string().min(1).optional(), codes: z.array(z.string().min(1)).min(1).optional(), ...when }).refine((verb) => verb.exceptBurdenTrait != null || verb.codes != null, "CarryToSecondDeck names a burden trait to leave out or the codes to carry"),
   // "Discard all Ship enemies, Ship objectives, and Ocean locations in play" (12148:A:1): every card in play that matches `pick` is discarded (not destroyed, so a Victory enemy does not go to the victory
   // display, rr.victory): an encounter card to the encounter discard pile, a player's card to its owner's discard pile, its attachments with it and its tokens gone. A non-ship enemy goes to the Corsair discard pile
   // while a Corsair deck exists (dcce.corsair-deck).
@@ -113,8 +115,8 @@ const VERBS = [
   z.strictObject({ verb: z.literal("TravelOrAddResources"), amount: z.number().int().positive(), pick: pickSchema, ...when }),
   // Constant on a location in the staging area: "If the players have crossed the Anduin, Pelennor Fields gains: 'When faced with the option to travel, the players must either travel to Pelennor Fields or raise each player's threat
   // by 3.'" (00010:A:1). Declining to travel, or traveling to a location with another title, raises each player's threat by `amount` (families/sea/streets.ts); raising it satisfies the "must", as the resources do for Streets of Umbar.
-  // Raising threat is always possible, so the players are never forced to travel. With two copies, traveling to either satisfies both and the threat is raised once.
-  z.strictObject({ verb: z.literal("TravelOrRaiseThreat"), amount: z.number().int().positive(), ...when }),
+  // Raising threat is always possible, so the players are never forced to travel. With two copies, traveling to either satisfies both and the threat is raised once, unless `each` (Sharp Precipice, 905203:A:1): every copy in the staging area is a Forced effect of its own, so each raises it.
+  z.strictObject({ verb: z.literal("TravelOrRaiseThreat"), amount: z.number().int().positive(), each: z.literal(true).optional(), ...when }),
   // Constant on a card in play: no more than `max` cards of this type can enter play each round, played or put into play ("While Corsair Waters is the active location, no more than 1 ally can enter play each
   // round", 12155:A:1). An ally that entered play and left again counts (families/sea/entries.ts).
   // `perPlayer`: each player's own count, by the seat that controls the ally as it enters ("Each player cannot play, or put into play, more than 1 ally each round", 144071:B:2; rr.play-and-put-into-play).
@@ -135,14 +137,29 @@ const VERBS = [
   verbFlags(z.strictObject({ verb: z.literal("AddEventsToHand"), upTo: z.number().int().positive(), taken: z.array(z.string()).optional(), ...when }), { collection: "event" }),
   // "Flip it to its Upgraded side" (40034:A:1): the last picked Ship objective, if it shows its Basic side and has an Upgraded side, flips to it, keeping its damage and tokens, and hears `flipped`.
   z.strictObject({ verb: z.literal("FlipShip"), ...when }),
+  // "Set your heading to the worst setting (Storm)" (904603:A:1, Nightmare): the Heading card turns to Storm at once (dcce.heading). A game with no Heading card is left as it is.
+  z.strictObject({ verb: z.literal("SetHeadingWorst"), ...when }),
+  // "Deal 1 damage to each character committed to that test" (904610:A:2, Nightmare): each character the last Sailing test committed that is still in play takes `amount` damage from the card, the Dream-chaser and the Ship objectives with the heroes and allies (dcce.sailing-tests).
+  z.strictObject({ verb: z.literal("DamageSailors"), amount: positiveAmountSchema, ...when }),
 ] as const;
 
 // About a Ship objective: it became exhausted by any means, defending, attacking, questing, Sailing or an effect ("When attached objective exhausts", 12132:A:1). Announced by a settle sweep (families/sea/water.ts) only in a game
 // whose cards hear it.
 const TRIGGERS = [
   "shipExhausted",
+  // About no card (every card in play hears it): the heading shifted on-course, by a success symbol of a Sailing test or by an effect ("After you shift your heading on-course", 905402:A:2; dcce.heading). Announced only in a game with a record that hears it.
+  "shiftedOnCourse",
+  // About no card: the heading shifted on-course because a Sailing test's success symbol allowed it ("for each Wheel symbol found", 905309:A:1; dcce.sailing-tests). Announced only in a game with a record that hears it.
+  "sailingShifted",
+  // About no card: a player committed an ally, a ship objective too, to a Sailing test, once for the commitment ("After a player commits an ally to a Sailing test", 905404:A:1). Announced only in a game with a record that hears it.
+  "committedAllyToSailing",
+  // About a card the Sailing test looked at: heard before the success symbols are counted, from the encounter deck ("*Forced: After Patrol Ship is discarded from the encounter deck during a Sailing test, cancel all Wheel symbols found", 905402:A:3). The test waits for the Forced effects of the cards that hear it.
+  "sailingLooked",
   // About the enemy whose Pillage discarded a card: an event card discarded from the deck of the player the enemy attacked ("After an event card is discarded from your deck by Corsair Plunderer's Pillage keyword", 40021:A:2). The card is the event's subject.
   "pillaged",
+  // About a card the Sailing test discarded from the encounter deck, once the test is over and the heading is final ("*Forced: After this Sailing test ends", 904904:A:2; "After Raging Squall is discarded from the encounter deck during a Sailing test",
+  // 904610:A:2; dcce.sailing-tests). The event names the card as its subject; it is announced only for a card whose record hears it.
+  "discardedInSailingTest",
 ] as const;
 
 const FLAGS = [

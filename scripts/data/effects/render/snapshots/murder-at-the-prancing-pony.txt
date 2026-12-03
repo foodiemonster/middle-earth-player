@@ -74,7 +74,7 @@ Scenario piles that place cards with no record (staging: 50716 Ramshackle Manor;
 
 50703:B:3 (back): While at least 1 Hideout location is in play, Suspect enemies cannot take damage. If there are no Suspect enemies in play, the players win the game.
   50703:constant:2: Constant
-    only if the number of Hideout location (any player controls) or in the staging area is at least 1
+    only if the number of Hideout location (any player controls) or in the staging area or the active location (the Island Map's cards outside the staging area included) is at least 1
     - each Suspect enemy (any player controls) or in the staging area: stat cannotTakeDamage 1, while this card is in play
   50703:constant:3: Constant
     only if there is no Suspect enemy in play (in the staging area or engaged)
@@ -232,7 +232,7 @@ Scenario piles that place cards with no record (staging: 50716 Ramshackle Manor;
 
 50713:A:2 (front): Forced: After an attack resolves in which Old Orc-eyes was dealt a shadow card with no shadow effect, he makes an additional attack against you. Do not deal Old Orc-eyes a shadow card for this attack.
   50713:forced:1: Forced once an enemy's attack is over (its damage and shadow effect resolved; the event names the attacking enemy and its defender) (heard about this card)
-    only if the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about)
+    only if the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about; X is how many such cards it held)
     who acts: the acting player is the defending player (the player the attack is against)
     - the enemy the event is about, engaged with a player, attacks that player now, dealt no shadow card
 
@@ -304,7 +304,7 @@ Scenario piles that place cards with no record (staging: 50716 Ramshackle Manor;
     - the first player shuffles the Investigation deck and looks at the top 2 card(s) (more with the flag investigateLooked; fewer if the deck holds fewer); they stay on top in the same order; nothing happens while a card in play ignores the Investigate keyword
 
 50718:A:2 (front): Forced: After a player places any amount of progress on a location in the staging area, he raises his threat by 1.
-  50718:forced:2: Forced on the event progressPlaced (heard about location (any player controls) in the staging area only)
+  50718:forced:2: Forced after progress is placed on a card in play (X is the amount placed by that one placement) (heard about location (any player controls) in the staging area only)
     who acts: the acting player is the player the event happened to (the first player when the event names no player)
     - raise threat by 1 (the player the event is about)
 
@@ -380,7 +380,7 @@ Scenario piles that place cards with no record (staging: 50716 Ramshackle Manor;
 
 50722:A:1 (front): Response: After Bree-land Informant makes an attack against you, if it was dealt a shadow card with no shadow effect, raise your threat by 1 and spend 1 resource to look at the bottom card of the Investigation deck. Then, discard Bree-land Informant.
   50722:response:1: Response once an enemy's attack is over (its damage and shadow effect resolved; the event names the attacking enemy and its defender) (heard about this card)
-    only if the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about)
+    only if the enemy held a shadow card with no shadow effect (read when the attack ends, as the card the event is about; X is how many such cards it held)
     (steps run in order; a step depends on an earlier one only through its own condition)
     - raise threat by 1 (the acting player)
     - then, if the actor's heroes that can pay for a card of any sphere hold at least 1 resource(s) in all (checked when this step runs, after the steps above; not tied to whether they did anything): the acting player looks at the bottom card of the Investigation deck (nothing is shuffled or moved); a card looked at that hears the look (Taken by Surprise) resolves once this effect is done

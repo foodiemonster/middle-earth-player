@@ -106,7 +106,8 @@ export function dealForAttack(state: ScenarioState, enemyId: string, steps: Engi
     return raised ? discardShadowOf(state, enemyId) : dealOneShadow(discardShadowOf(state, enemyId), enemyId, steps, ctx);
   }
   // Stage 1B of The Battle of Carn Dûm keeps the shadow cards dealt (10125:B:2): the enemy is dealt one more and all the facedown ones resolve; one an earlier attack turned up is discarded first, not resolved again.
-  if (state.modifiers.length > 0 && flagged(state, "table", "keepShadowCards")) return dealAdditionalShadow(discardResolvedShadowOf(state, enemyId), enemyId, steps, ctx);
+  // (907201:A:2 keeps only Shelob's: the flag on the enemy itself does the same for that enemy.)
+  if (state.modifiers.length > 0 && (flagged(state, "table", "keepShadowCards") || flagged(state, enemyId, "keepShadowCards"))) return dealAdditionalShadow(discardResolvedShadowOf(state, enemyId), enemyId, steps, ctx);
   // Thaurdir on stage 2B: the shadow cards he holds as his first attack begins resolve with it and go after it; each later attack is dealt and discards a card of its own (10126:B:1, rr.step-6-4-2).
   if (state.modifiers.length > 0 && flagged(state, enemyId, "resolvesHeldShadows") && !state.resolvedAttacks.some((key) => key.startsWith(`${enemyId}@`))) return dealAdditionalShadow(discardResolvedShadowOf(state, enemyId), enemyId, steps, ctx);
   return dealOneShadow(discardShadowOf(state, enemyId), enemyId, steps, ctx);
@@ -128,16 +129,16 @@ export function attackFromStaging(state: ScenarioState, instruction: Extract<Ins
   const seat = instruction.who === "firstPlayer" ? state.firstPlayer : instruction.who === "eventSeat" ? seatsFor(state, "eventSeat", focus.seat)[0] : focus.seat;
   if (seat == null) return state;
   // "Undefended damage from this attack must be dealt to Hrogar's Hill" (19081:A:1): the main quest card takes it.
-  return attackNowFromStaging(state, id, seat, ctx, steps, { shadow: true, ...(instruction.shadows ? { shadows: instruction.shadows } : {}), ...(instruction.undefendedToStage ? { toStage: true } : {}), ...(instruction.excessToStage ? { excessToStage: true } : {}), ...(instruction.orEngaged ? { engaged: true } : {}), ...(instruction.raiseThreatIfDestroys ? { raiseIfDestroys: instruction.raiseThreatIfDestroys } : {}) });
+  return attackNowFromStaging(state, id, seat, ctx, steps, { shadow: instruction.noShadow !== true, ...(instruction.shadows ? { shadows: instruction.shadows } : {}), ...(instruction.undefendedToStage ? { toStage: true } : {}), ...(instruction.excessToStage ? { excessToStage: true } : {}), ...(instruction.orEngaged ? { engaged: true } : {}), ...(instruction.raiseThreatIfDestroys ? { raiseIfDestroys: instruction.raiseThreatIfDestroys } : {}), ...(instruction.tallyDestroyed ? { tally: true } : {}), ...(instruction.removeTimeIfDestroys ? { removeTimeIfDestroys: true } : {}) });
 }
 
 // The enemy `id` in the staging area attacks `seat` outside the combat phase, now, and the running effect counts the attack (its frames wait for it). `shadow: false`: no shadow card is dealt. `toStage` and `excessToStage` mark the attack
 // in progress (PendingAttack): the main quest card takes the damage left undefended, and the excess past a defender. `engaged`: an enemy engaged with a player attacks too, as an engaged enemy does (its shadow card stays).
-export function attackNowFromStaging(state: ScenarioState, id: string, seat: number, ctx: ReduceContext, steps: EngineStep[], flags: { shadow: boolean; shadows?: number; toStage?: boolean; excessToStage?: boolean; toLakeTown?: boolean; excessToLakeTown?: boolean; engaged?: boolean; raiseIfDestroys?: number }): ScenarioState {
+export function attackNowFromStaging(state: ScenarioState, id: string, seat: number, ctx: ReduceContext, steps: EngineStep[], flags: { shadow: boolean; shadows?: number; toStage?: boolean; excessToStage?: boolean; toLakeTown?: boolean; excessToLakeTown?: boolean; engaged?: boolean; raiseIfDestroys?: number; removeTimeIfDestroys?: boolean; tally?: boolean }): ScenarioState {
   const enemy = id ? state.cards[id] : undefined;
   const placed = enemy?.zone === "staging" || (flags.engaged === true && enemy?.zone === "engaged");
-  if (!id || !placed || attackBarred(state, id, seat) || state.seats[seat]?.eliminated) return state;
-  const { shadow, shadows, engaged: _engaged, raiseIfDestroys, ...marks } = flags;
+  if (!id || !placed || attackBarred(state, id, seat) || state.seats[seat]?.eliminated) return flags.tally ? voidTally(state) : state;
+  const { shadow, shadows, engaged: _engaged, raiseIfDestroys, removeTimeIfDestroys, tally, ...marks } = flags;
   const data = effectData(state);
   const counted = data ? patchTop(state, { data: { ...data, returned: data.returned + 1 } }) : state;
   // "Deal and resolve 2 shadow cards for this attack" (143048:A:1): the first as any attack from the staging area, the others additional ones.
@@ -147,8 +148,25 @@ export function attackNowFromStaging(state: ScenarioState, id: string, seat: num
   // `raiseIfDestroys`: the effect the attack leaves for its end, with X the characters it destroyed (146039:A:2).
   const attack = begun.pendingAttack;
   if (!attack) return begun;
-  const after = raiseIfDestroys ? { after: [...(attack.after ?? []), { verb: "RaiseThreat" as const, amount: raiseIfDestroys, who: "actor" as const, when: { kind: "x" as const, min: 1 } }], afterCause: attack.afterCause ?? currentCause(steps, UNATTRIBUTED) } : {};
-  return { ...begun, pendingAttack: { ...attack, immediate: true, ...marks, ...after } };
+  // `removeTimeIfDestroys`: the same, taking a time counter off the current quest (902902:A:1).
+  const leaves: Instruction[] = [
+    ...(raiseIfDestroys ? [{ verb: "RaiseThreat" as const, amount: raiseIfDestroys, who: "actor" as const, when: { kind: "x" as const, min: 1 } }] : []),
+    ...(removeTimeIfDestroys ? [{ verb: "RemoveTimeFromQuest" as const, amount: 1, when: { kind: "x" as const, min: 1 } }] : []),
+  ];
+  const after = leaves.length > 0 ? { after: [...(attack.after ?? []), ...leaves], afterCause: attack.afterCause ?? currentCause(steps, UNATTRIBUTED) } : {};
+  return { ...begun, pendingAttack: { ...attack, immediate: true, ...(tally ? { tally: true as const } : {}), ...marks, ...after } };
+}
+
+// An attack of a tallied part (`tallyDestroyed`) that is not made: the running effect's tally is void, so what reads it does nothing (903507:A:1, rr.then).
+function voidTally(state: ScenarioState): ScenarioState {
+  const data = effectData(state);
+  return data ? patchTop(state, { data: { ...data, tallyVoid: true, x: 0 } }) : state;
+}
+
+// The characters a tallied attack destroyed are added to the running effect's X, unless the tally is void.
+export function tallyOnEffect(state: ScenarioState, attack: PendingAttack, destroyed: number): ScenarioState {
+  const data = effectData(state);
+  return data && data.tallyVoid !== true ? patchTop(state, { data: { ...data, x: (data.x ?? 0) + destroyed } }) : state;
 }
 
 // DamageActiveLocation: a shadow effect marks the attack in progress: its undefended damage goes on an active location.

@@ -4,7 +4,7 @@
 import type { RulesFamily } from "../../interpret/family-manifest.ts";
 import type { CardRef, Effect, Instruction } from "../../../catalog/boundary.ts";
 
-import { frameScope, refCard } from "../../interpret/amounts.ts";
+import { frameScope, hostOf, refCard, resolveAmount } from "../../interpret/amounts.ts";
 import { markShort } from "../../interpret/effect-verbs.ts";
 import { askTarget } from "../../windows/choices.ts";
 import { currentCause, UNATTRIBUTED } from "../../core/cause.ts";
@@ -31,9 +31,19 @@ import { engageOutOfPlay, moveResourceFromHeroes, placeResourceTokens, returnToS
 import { discardAlliesToCost } from "./allies.ts";
 import { attackOthersUndefended, strikeUndefended } from "./undefended-others.ts";
 import { damageOncePerRound } from "./damage-once.ts";
+import { enemiesInPlay, excessToRanger, moveProgressToSelf, returnFromDiscardEngaged } from "./hon-verbs.ts";
 import { listenerInPlay } from "./guards.ts";
+import { playedAllyCondition } from "./played-ally.ts";
+import { redirectRemoval } from "./progress-redirect.ts";
+import { attachCard, eventCondition, healEnemies, transferShadows } from "./angmar.ts";
+import { runHobbit } from "./hobbit.ts";
+import { shuffleEachIntoPile } from "./orc-deck.ts";
+import { damageCostUnpayable } from "./travel.ts";
+import { discardUntilSafeGuard, safeTravelStep } from "./safe-steps.ts";
 import { seatThreat } from "../play/hooks.ts";
 import { markPicked } from "../play/refs.ts";
+import { lastPicked, readyCard } from "../../interpret/player-verbs.ts";
+import { putOnPileBottom } from "../wilderland/kings.ts";
 import { dealForAttack } from "../south/watcher.ts";
 import { currentQuestId } from "../wilderland/night-quest.ts";
 
@@ -51,14 +61,27 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
       return damageOncePerRound(state, instruction, focus, ctx, steps);
     case "SearchToStaging":
       return searchToStaging(state, instruction.code, ctx, instruction.deckOnly === true, instruction.noVictory === true);
+    case "SafeTravelCost":
+      return safeTravelStep(state, instruction, ctx, steps);
+    case "DiscardUntilSafeGuard":
+      return discardUntilSafeGuard(state, focus, ctx, steps);
     case "AttackActor":
-      return attackActor(state, focus, ctx, steps);
+      return attackActor(state, focus, ctx, steps, instruction.anywhere === true);
     case "AttachToDamagedDefender":
       return instruction.card && instruction.to ? attachIfDamaged(state, instruction.card, instruction.to) : leaveForEnd(state, focus, steps);
     case "NotCanceledBy":
       return state;
     case "SetAsideFromDeck":
-      return setAsideFromDeck(state, instruction.code);
+      return setAsideFromDeck(state, instruction.code, instruction.deckOnly === true);
+    case "ShuffleEachIntoPile":
+      return shuffleEachIntoPile(state, instruction);
+    case "Uncancelable":
+      return state;
+    case "ReadyAfterDiscard": {
+      // The "pay" answer of the refresh phase: the source's host readies after its controller discards (readyCard `paying`).
+      const host = hostOf(state, focus.sourceId);
+      return host ? readyCard(state, host, false, undefined, true) : state;
+    }
     case "EngageSetAside":
       return engageSetAside(state, instruction.code, focus, ctx, steps);
     case "PickLowestEngagement": {
@@ -103,16 +126,53 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
       return moveResourceFromHeroes(state, instruction.to, focus);
     case "PlaceResourceTokens":
       return placeResourceTokens(state, instruction.on, instruction.code, instruction.amount, focus, ctx);
+    case "PickHighestDefense": {
+      const cost = (id: string): number => {
+        const card = state.cards[id];
+        return card ? modifiedStat(state, card, "defense", ctx.cards) : Number.NEGATIVE_INFINITY;
+      };
+      return pickMost(state, instruction, enemiesInPlay(state, ctx), cost, focus, steps);
+    }
+    case "MoveProgressToSelf":
+      return moveProgressToSelf(state, focus, steps);
+    case "ReturnFromDiscardEngaged":
+      return returnFromDiscardEngaged(state, instruction, focus, ctx, steps);
+    case "ExcessToRanger":
+      return excessToRanger(state, ctx);
+    case "DealRevealedAsShadow":
+      return dealRevealedAsShadow(state, focus);
+    case "AttachCard":
+      return attachCard(state, instruction, focus, ctx);
+    case "HealEnemies":
+      return healEnemies(state, instruction, focus, ctx, steps);
+    case "TransferShadows":
+      return transferShadows(state, focus);
+    case "DiscardWhenDefeated":
+      return state;
+    case "PutCopiesOnPileBottom": {
+      let next = state;
+      for (let copy = 0; copy < resolveAmount(state, instruction.count, frameScope(state, focus.seat, focus.sourceId), ctx); copy += 1) next = putOnPileBottom(next, { verb: "PutOnPileBottom", pile: instruction.pile, code: instruction.code });
+      return next;
+    }
     default:
-      return null;
+      return runHobbit(state, instruction, focus, ctx, steps);
   }
+}
+
+// DealRevealedAsShadow: the source, a treachery whose When Revealed effect resolves (it lies in the staging area until the reveal ends), is dealt facedown to the enemy the effect picked last, in play (907008:A:2, 907208:A:2).
+function dealRevealedAsShadow(state: ScenarioState, focus: Focus): ScenarioState {
+  const source = focus.sourceId ? state.cards[focus.sourceId] : undefined;
+  const enemy = state.cards[lastPicked(state)];
+  if (!source || !enemy || source.zone !== "staging" || (enemy.zone !== "engaged" && enemy.zone !== "staging") || enemy.id === source.id) return state;
+  return updateCard(moveCard(state, source.id, { zone: "shadow", enemyId: enemy.id }), source.id, { face: "down", progress: 0, damage: 0, resources: 0 });
 }
 
 // The source treachery goes onto the current quest card, faceup: the side quest that is the current quest now (09054:A:1; mec108.side-quests-in-play), else the main quest card. It is discarded with that stage when the quest advances (quest.ts
 // advanceStage releases a defeated stage's attachments, rr.attachment-cards).
 function attachToQuest(state: ScenarioState, focus: Focus, main: boolean): ScenarioState {
   const source = focus.sourceId;
-  const quest = main ? state.questStage : currentQuestId(state);
+  // With separate staging areas the game holds no one main quest card: the stage the actor's area is at stands in.
+  const quest = main ? (state.questStage ?? state.seats[focus.seat]?.stage ?? null) : (currentQuestId(state) ?? state.seats[focus.seat]?.stage ?? null);
   if (!source || !quest || !state.cards[source] || !state.cards[quest]) return state;
   return updateCard(attachTo(moveCard(state, source, { zone: "attached" }), source, quest), source, { face: "up", controller: null });
 }
@@ -132,12 +192,12 @@ function searchToStaging(state: ScenarioState, code: string, ctx: ReduceContext,
 
 // AttackActor: the source enemy attacks the actor now, from the staging area or while engaged with them (906203:A:1). It is dealt a shadow
 // card of its own, as an attack outside the combat phase is (faq.enemy-attacks-outside-combat).
-function attackActor(state: ScenarioState, focus: Focus, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
+function attackActor(state: ScenarioState, focus: Focus, ctx: ReduceContext, steps: EngineStep[], anywhere: boolean): ScenarioState {
   const id = focus.sourceId;
   const enemy = id ? state.cards[id] : undefined;
   if (!id || !enemy || state.seats[focus.seat]?.eliminated || attackBarred(state, id, focus.seat)) return state;
   const staged = enemy.zone === "staging";
-  if (!staged && !(enemy.zone === "engaged" && enemy.controller === focus.seat)) return state;
+  if (!staged && !(enemy.zone === "engaged" && (anywhere || enemy.controller === focus.seat))) return state;
   const dealt = staged ? dealForAttack(state, id, steps, ctx) : dealAttackShadow(state, id, ctx, steps);
   const begun = beginEnemyAttack(dealt, focus.seat, id, ctx, steps, { fromStaging: staged });
   return begun.pendingAttack ? { ...begun, pendingAttack: { ...begun.pendingAttack, immediate: true } } : begun;
@@ -180,9 +240,11 @@ export function cancelNotAllowed(state: ScenarioState, offer: ResponseOffer, eff
 // is the state the cancel was made in: the event is announced only when the cancel changed it, only while a card that listens is in play,
 // and only when the canceled card has a When Revealed effect to cancel (a revealed enemy with none announces nothing, 144049:A:1). The event's seat is the player who canceled it: "makes an immediate attack against that player" (146031:A:2, `who: eventSeat`).
 export function announceCanceled(state: ScenarioState, before: ScenarioState, ctx: ReduceContext, seat: number | null): ScenarioState {
-  if (state === before || !listenerInPlay(state, "whenRevealedCanceled", ctx.effects)) return state;
+  if (state === before) return state;
+  // A canceled Shadow effect is heard by its own event, not as a canceled "when revealed" ("After an encounter card effect is canceled", 906706:A:1).
+  if (state.pendingAttack?.shadowCanceled && !before.pendingAttack?.shadowCanceled) return listenerInPlay(state, "shadowCanceled", ctx.effects) ? queueEvent(state, { trigger: "shadowCanceled", seat }) : state;
+  if (!listenerInPlay(state, "whenRevealedCanceled", ctx.effects)) return state;
   if (revealedWithoutWhenRevealed(before, ctx)) return state;
-  if (state.pendingAttack?.shadowCanceled && !before.pendingAttack?.shadowCanceled) return state;
   // The card whose effects were canceled is the event's subject, for a record that hears only some cards ("the 'when revealed' effect of a treachery card", 09056:A:1).
   const canceled = canceledCard(before);
   return queueEvent(state, { trigger: "whenRevealedCanceled", seat, ...(canceled ? { subject: canceled } : {}) });
@@ -208,9 +270,9 @@ function revealedWithoutWhenRevealed(before: ScenarioState, ctx: ReduceContext):
 }
 
 // SetAsideFromDeck: each copy in the encounter deck or its discard pile goes out of play, set aside facedown (906401:A:2).
-function setAsideFromDeck(state: ScenarioState, code: string): ScenarioState {
+function setAsideFromDeck(state: ScenarioState, code: string, deckOnly = false): ScenarioState {
   let next = state;
-  for (const id of [...state.encounterDeck, ...state.encounterDiscard]) {
+  for (const id of deckOnly ? state.encounterDeck : [...state.encounterDeck, ...state.encounterDiscard]) {
     if (state.cards[id]?.code !== code) continue;
     next = updateCard(moveCard(next, id, { zone: "setAside" }), id, { face: "down", controller: null });
   }
@@ -297,7 +359,7 @@ function moveDamageTo(state: ScenarioState, from: CardRef, to: CardRef, amount: 
 // by their printed hit points, 900207:A:1; PickHighestThreat the players still in the game, as `seat:N`, by their threat, 900106:A:1). With no candidate, nothing is (an empty pick).
 function pickMost(
   state: ScenarioState,
-  instruction: Extract<Instruction, { verb: "PickLowestEngagement" | "PickMostHitPoints" | "PickHighestThreat" }>,
+  instruction: Extract<Instruction, { verb: "PickLowestEngagement" | "PickMostHitPoints" | "PickHighestThreat" | "PickHighestDefense" }>,
   candidates: readonly string[],
   measure: (id: string) => number,
   focus: Focus,
@@ -310,4 +372,4 @@ function pickMost(
   return markPicked(state, chosen ?? "");
 }
 
-export const manifest: RulesFamily = { name: "nightmare", verbs: ["StrikeUndefended", "DiscardAlliesToCost", "AttachToQuest", "SearchToStaging", "AttackActor", "AttachToDamagedDefender", "NotCanceledBy", "SetAsideFromDeck", "EngageSetAside", "PickLowestEngagement", "PickHighestThreat", "PickDiscardTop", "DealShadowFromDiscard", "EngageSeatWith", "PickMostHitPoints", "AttackOthersUndefended", "RemoveEnemyDamage", "MoveDamageTo", "TakeMorePrisoners", "TakeHeroPrisoner", "ReturnToStage", "EngageOutOfPlay", "MoveResourceFromHeroes", "PlaceResourceTokens", "DamageOncePerRound"], run };
+export const manifest: RulesFamily = { name: "nightmare", verbs: ["StrikeUndefended", "DiscardAlliesToCost", "AttachToQuest", "SearchToStaging", "AttackActor", "AttachToDamagedDefender", "NotCanceledBy", "SetAsideFromDeck", "EngageSetAside", "PickLowestEngagement", "PickHighestThreat", "PickDiscardTop", "DealShadowFromDiscard", "EngageSeatWith", "PickMostHitPoints", "AttackOthersUndefended", "RemoveEnemyDamage", "MoveDamageTo", "TakeMorePrisoners", "TakeHeroPrisoner", "ReturnToStage", "EngageOutOfPlay", "MoveResourceFromHeroes", "PlaceResourceTokens", "DamageOncePerRound", "ShuffleEachIntoPile", "Uncancelable", "ReadyAfterDiscard", "PickHighestDefense", "MoveProgressToSelf", "ReturnFromDiscardEngaged", "ExcessToRanger", "DealRevealedAsShadow", "PutCopiesOnPileBottom", "SafeTravelCost", "DiscardUntilSafeGuard", "AttachCard", "HealEnemies", "TransferShadows", "DiscardWhenDefeated", "StopQuestProgress", "ReturnSackToTop", "AddActiveLocation", "AttachToGollum"], run, before: redirectRemoval, pick: (_state, id, spec, at) => !spec.notSource || id !== at.sourceId, travel: { unpayable: damageCostUnpayable }, condition: (state, condition, scope, ctx) => playedAllyCondition(state, condition, scope, ctx) ?? eventCondition(state, condition, scope, ctx) };

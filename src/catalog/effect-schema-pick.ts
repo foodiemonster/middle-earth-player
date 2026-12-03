@@ -88,6 +88,8 @@ export const pickSchema = z.strictObject({
   questCardType: z.literal(true).optional(),
   // A number, or the X of a scalable card: its level in the Campaign Log (`halved`: half of it rounded up) plus 1 for each copy the campaign card's Setup let the players choose
   // ("Put an ally with cost X or less in your discard pile into play", 11201:A:5; dcce.scalable-upgradable). Read by src/rules/interpret/pick.ts.
+  // With `maxCost`, a card with no printed cost (an objective ally, a Ship objective) counts as cost 0 and may match (rr.the-letter-x: an X or missing cost counts 0; 904702:A:2).
+  costlessIsZero: z.literal(true).optional(),
   maxCost: z.union([z.number().int().min(0), z.strictObject({ level: z.literal(true), halved: z.literal(true).optional(), plusChosen: z.literal(true).optional() })]).optional(),
   minCost: z.number().int().min(0).optional(),
   // A card whose printed cost is odd ("a card with an odd printed cost", 110138:A:3): a card with no printed cost, or with X, is not.
@@ -158,6 +160,8 @@ export const pickSchema = z.strictObject({
   isHost: z.boolean().optional(),
   // Only the source card itself, among the cards that match: "After Soldier of Isengard attacks and destroys a character" is heard by the one copy that attacked (143036:A:2). Read by the fortress family.
   isSource: z.literal(true).optional(),
+  // Not the source card itself, among the cards that match: "each other Fornost location" (903923:A:1). Read by the nightmare family's pick hook.
+  notSource: z.literal(true).optional(),
   // A location that is an active location now (either slot), not one in the staging area (142021:B:2, 142027:A:1).
   active: z.boolean().optional(),
   // A hero with at least one resource in its pool; with at least this many (`minResources`).
@@ -218,7 +222,7 @@ export const pickSchema = z.strictObject({
   bottom: z.number().int().positive().optional(),
   // The island family's filter (src/rules/families/island/pick.ts, dcce.island-map): `start`, the faceup left corners of the Island Map at Setup, before one is the active location; `temple`, the Temple column's
   // locations that lie facedown, wherever they are on the map; `secret`, the cards facedown under those locations; `here`, the secret under the active location; `adjacent`, the copies of Lost Island (not Temple of the Deceived) next to the active location.
-  island: z.enum(["start", "temple", "secret", "here", "adjacent"]).optional(),
+  island: z.enum(["start", "temple", "secret", "here", "adjacent", "faceup"]).optional(),
   // The attack family's filters (src/rules/families/attack/pick.ts). A card that prints this keyword, not one it gained ("a hero with the
   // printed Ranged keyword").
   printedKeyword: z.enum(["ranged", "sentinel"]).optional(),
@@ -318,9 +322,15 @@ export const pickSchema = z.strictObject({
   // `facedownUnder`, in an `eachAttached`: the cards counted are the facedown player cards under the holder, not its attachments. `nemesis`: the enemy 18076:A:1 named the nemesis, until it leaves play. Read by the wilderland family (src/rules/families/wilderland/pick.ts); use them with `type: card`.
   guardsHero: z.literal(true).optional(),
   hasFacedownUnder: z.literal(true).optional(),
+  // The Steward's Fear Nightmare (read by the pelargir family, src/rules/families/pelargir/nightmare/pick.ts). `stacked`: a card with a facedown card underneath it, the Underworld stack ("If the active location has at least 1 facedown card underneath it", 902205:A:1). `assassinated`: the hero
+  // that carries Assassination, whoever controls it, and a hero of the first player when none is attached ("Damage from ... A Knife in the Back must be assigned to attached hero", 902203:A:1).
+  stacked: z.literal(true).optional(),
+  assassinated: z.literal(true).optional(),
+  // The Drúadan Forest Nightmare (same file): `earlierCopy`: another card with the code of the source that comes before it in card order; a record that every copy hears but one copy answers (Stonewain Valley, 902307:A:1) holds only while no earlier copy matches the rest of the spec.
+  earlierCopy: z.literal(true).optional(),
   facedownUnder: z.literal(true).optional(),
   nemesis: z.literal(true).optional(),
-  // Flies and Spiders (read by the poison family, src/rules/families/poison/pick.ts; hob.venom-poison, hob.unconscious-characters). `poisoned`: a character with any poison under it (`false`: one with none). `unconscious`: an unconscious character (`false`: a conscious one).
+  // Flies and Spiders (read by the poison family, src/rules/families/poison/pick.ts; hob.venom-poison, hob.unconscious-characters). `poisoned`: a character with any poison under it (`false`: one with none). `unconscious`: an unconscious character (`false`: a conscious one; on a player pick `false`: a player who controls a conscious hero, read by src/rules/families/wilderland/seat-pick.ts).
   // `mostPoison`: a character of those the chooser's area holds with as much poison as any of them (all of them when none is poisoned). `poison`, in an `eachAttached`: the cards counted are the poison under the holder.
   poisoned: z.boolean().optional(),
   unconscious: z.boolean().optional(),
@@ -367,6 +377,8 @@ export const pickSchema = z.strictObject({
   // The nightmare family's filters (read in src/rules/interpret/pick.ts): a character whose current Willpower is at most this, a value below 0
   // counting as 0 ("is discarded if its Willpower is 0", 900102:A:1).
   maxWillpower: z.number().int().min(0).optional(),
+  // A character whose current Willpower is at least this ("each character with 3 or more Willpower", 903406:A:1).
+  minWillpower: z.number().int().min(1).optional(),
   // A card a player controls with a copy (a card of the same title) in that player's discard pile ("Discard each card you control that has at
   // least 1 copy of itself in your discard pile", 900309:A:2). `"owner"`: a card with its title in its OWNER's discard pile, itself counting when it lies there ("if there is a card that has the same title in its owner's discard pile", 09066:A:2; "in its owner's
   // discard pile", 09061:A:2, 09065:A:3).
@@ -384,6 +396,8 @@ export const pickSchema = z.strictObject({
   highestWillpower: z.literal(true).optional(),
   // Of the cards that match, only those with the highest current engagement cost ("The enemy in the staging area with the highest engagement cost", 50926:A:2); every one of them when tied, and then the chooser decides.
   highestEngagementCost: z.literal(true).optional(),
+  // Of the cards that match, only those with the highest Toughness, printed and gained ("the highest toughness enemy in the staging area", 906605:A:2); every one of them when tied, and then the chooser decides. Read by src/rules/interpret/pick.ts.
+  highestToughness: z.literal(true).optional(),
   // Of the cards that match, only those with the lowest current engagement cost ("the lowest engagement cost enemy in the staging area", 51151:A:2); every one of them when tied, and then the chooser decides.
   lowestEngagementCost: z.literal(true).optional(),
   // With `type: card`: only an enemy or a location, among the encounter cards in play ("a non-unique enemy or location in play", 51033:A:1, docs/scenarios/standalone-scenarios/the-wizards-quest.md, The Wizard's Quest, reading 3). Read by src/rules/interpret/pick.ts.

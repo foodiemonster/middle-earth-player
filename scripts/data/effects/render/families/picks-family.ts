@@ -9,6 +9,7 @@ const ISLAND: Readonly<Record<string, string>> = {
   secret: "that is a card facedown under a Temple location (a secret)",
   here: "that is the secret under the active location",
   adjacent: "that is a copy of Lost Island (not Temple of the Deceived) next to the active location",
+  faceup: "next to the active location that shows its location side, the Temple of the Deceived locations left out",
 };
 const CAPTURED: Readonly<Record<string, string>> = {
   underSelf: "captured underneath this card (any owner's; one its owner cannot put into play is left out)",
@@ -43,6 +44,9 @@ export function familyPickNotes(pick: Obj, note: Note): void {
   note(["doubleSided"], pick.doubleSided === true ? "that is a double-sided location, whichever side it shows" : pick.doubleSided === false ? "that is not a double-sided location" : null);
   note(["nemesis"], pick.nemesis === true ? "that is the nemesis (the enemy the stage named, until it leaves play)" : null);
   note(["sameTitleAs"], pick.sameTitleAs === "activeLocation" ? "with the same title as the active location" : pick.sameTitleAs === "picked" ? "with the same title as the last card picked, never that card itself" : null);
+  note(["stacked"], pick.stacked === true ? "with a facedown card underneath it (an Underworld stack card or a card placed there)" : null);
+  note(["assassinated"], pick.assassinated === true ? "that is the hero Assassination is attached to, whoever controls it (a hero of the first player when none carries it)" : null);
+  note(["earlierCopy"], pick.earlierCopy === true ? "that is another copy of this card's code coming before this copy in card order" : null);
   note(["guardsHero"], pick.guardsHero === true ? "that guards a hero, in play or not" : null);
   note(["poisoned"], pick.poisoned === true ? "with any poison attached (poisoned)" : pick.poisoned === false ? "with no poison attached" : null);
   note(["unconscious"], pick.unconscious === true ? "that is unconscious" : pick.unconscious === false ? "that is not unconscious" : null);
@@ -56,6 +60,7 @@ export function familyPickNotes(pick: Obj, note: Note): void {
   note(["objectiveLocation"], pick.objectiveLocation === true ? "that is an Objective-Location (its printed type line says so), in the staging area or the active location" : null);
   note(["notCardType"], typeof pick.notCardType === "string" ? `whose printed type is not ${pick.notCardType}` : null);
   note(["maxCost"], costBound(pick.maxCost));
+  note(["costlessIsZero"], pick.costlessIsZero === true ? "(a card with no printed cost, an objective ally or a Ship objective, counts as cost 0 and matches)" : null);
   note(["fewerHitPointsThan"], pick.fewerHitPointsThan === "attackingEnemy" ? "with fewer printed hit points than the enemy making the attack in progress" : null);
   note(["captured"], typeof pick.captured === "string" ? (CAPTURED[pick.captured] ?? pick.captured) : null);
   note(["minResources"], typeof pick.minResources === "number" ? `with at least ${pick.minResources} resources on it` : null);

@@ -82,7 +82,7 @@ export const printedKeywordsSchema = z.strictObject({
   // Burn X on a location (docs/scenarios/standalone-scenarios/the-battle-of-lake-town.md, The Battle of Lake-town): the burn damage "Resolve all burn damage" adds up (src/rules/families/smaug/). A numbered keyword with a value of 0 does not exist.
   burn: z.number().int().positive().optional(),
   // Grapple (highest or lowest printed Threat or quest points) on an enemy (dcce.grapple): the staging-area location it attaches to, facedown, when it is revealed (src/rules/families/grapple/).
-  grapple: z.enum(["highestThreat", "lowestThreat", "highestQuestPoints", "lowestQuestPoints"]).optional(),
+  grapple: z.enum(["highestThreat", "lowestThreat", "highestQuestPoints", "lowestQuestPoints", "mostGrappled", "fewestGrappled"]).optional(),
   // Phantom on an enemy (mec113.phantom): the damage its attack would deal is canceled and the defending player raises their threat by that much (src/rules/families/grey-company/).
   phantom: z.boolean().optional(),
   // Spectral on an enemy (docs/scenarios/standalone-scenarios/the-stone-of-erech.md, The Stone of Erech): characters attacking it use their Willpower instead of their Attack to determine attack strength (src/rules/families/attack/spectral.ts).
@@ -161,6 +161,8 @@ const stageSchema = z.strictObject({
   branch: z.array(z.string()).min(2).optional(),
   // The number of stages the first player looks at when this stage is defeated on-course (LookAtStages, 11016:B:3).
   look: z.number().int().min(2).optional(),
+  // The stage looks whatever the heading is: its LookAtStages prints no on-course condition (`anyHeading`, 904603:B:4).
+  lookAny: z.literal(true).optional(),
   // Defeating this stage when the Stormcaller is at this stage number wins the game (CatchUpWins, 12013:B:3).
   catchUp: z.number().int().positive().optional(),
   // The stages defeating this one proceeds to in a random order, each played once: one of `codes` still in the quest deck, else `otherwise`; with `remove` the stage defeated leaves the game (AdvanceToRandomStage, 19048:B:2).

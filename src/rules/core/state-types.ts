@@ -107,6 +107,8 @@ export type CardInstance = {
   extraShadowIds?: readonly string[];
   face: CardFace;
   controller: number | null;
+  // The seat whose area the card was the active location of when it left that slot, noted for a card that holds `remembersArea` (Langflood River, 906604:A:2: "add it to the staging area to the left" of the area that explored it). Absent otherwise.
+  leftArea?: number;
   // The seat whose card it is, when another seat has taken control of it (Wandering Took, Stand and Fight). A discarded
   // card goes to its owner's discard pile.
   owner?: number;
@@ -322,7 +324,7 @@ export type ScenarioState = {
   questEnded?: readonly number[];
   // Progress a stage 3B turned into cards to discard from the encounter deck, until the progress step is over (families/breaking/progress.ts).
   progressOwed?: readonly { seat: number; amount: number }[];
-  stages: readonly { code: string; branch?: readonly string[]; look?: number; catchUp?: number; randomNext?: import("../../catalog/random-next.ts").RandomNext; attachedNext?: { code: string; then: string; otherwise: string }; deck?: true; ordered?: true }[];
+  stages: readonly { code: string; branch?: readonly string[]; look?: number; lookAny?: true; catchUp?: number; randomNext?: import("../../catalog/random-next.ts").RandomNext; attachedNext?: { code: string; then: string; otherwise: string }; deck?: true; ordered?: true }[];
   // The part number of the scenario's campaign card, in a campaign with XP (the amount `part`), and the campaign Setup instructions that resolve once the
   // quest card's Setup is done (ScenarioDefinition.afterSetup).
   part?: number;
@@ -344,8 +346,8 @@ export type ScenarioState = {
   // The codes of the stages the quest advanced to, in order. Kept only by a quest that branches (BranchStage), for a Resolution that
   // reads which branch was taken ("If stage 3B was Beorn's Path", 01129:B:1).
   stagesReached?: readonly string[];
-  // The defeated stage waits for the first player to choose the next one (LookAtStages): "due" until its record is pushed, "asking" while it runs.
-  stageChoice?: "due" | "asking";
+  // The defeated stage waits for the first player to choose the next one (LookAtStages): "due" until its record is pushed, "asking" while it runs, "ordering" once the stage is chosen and the first player orders the others for the bottom (LookAtStages `ordered`).
+  stageChoice?: "due" | "asking" | "ordering";
   // The final stage that holds the win (the flag `holdsWin`, 02106:B:2) was defeated and waits for its own Forced effect to win or reset the quest (`holdStage`, families/quest/branch.ts). Absent otherwise.
   stageHeld?: string;
   setup: readonly Instruction[];
@@ -465,6 +467,12 @@ export type ScenarioState = {
   // effect made (the cards it returned to hands), and the permanent boons a hero held when it was put into the captured deck, set aside until the hero returns (boon id, hero id). Absent in every other game.
   capture?: { x: Readonly<Record<string, number>>; everyArea: readonly string[]; here: readonly string[]; instead: readonly string[]; refresh?: true; none?: boolean };
   rescued?: readonly string[];
+  // The encounter side quest a quest card's RevealCard last revealed and the card whose effect revealed it (Across the Ettenmoors Nightmare: the setup card guards a safe location with the side quest the stage just revealed, families/nightmare/safe-steps.ts).
+  revealedSideQuest?: { quest: string; by: string };
+  // The seats that own the cards the last rescue returned (hand or play), each once, first player first (`ForEachPlayer seats: rescuers`).
+  // Every card the last rescue returned, a hero put into play too (a hand card is in `rescued`).
+  rescuedAll?: readonly string[];
+  rescuedOwners?: readonly number[];
   heroBoons?: readonly (readonly [string, string])[];
   undo: UndoLog;
 };

@@ -61,7 +61,7 @@ const VERBS = [
   z.strictObject({ verb: z.literal("RevealSetAside"), trait: z.string().min(1), ...when }),
   // "Reveal 1 card from the underworld deck and add it to the staging area. If it is a Clue card, discard it instead" (06023:A:2): the top card of the underworld deck is revealed by the actor in full (its When Revealed effects, Surge, Doomed and the Forced effects that hear a reveal) and added to the staging area. A card with the
   // Trait `discardTrait` is placed in the encounter discard pile instead (ats.underworld: "placed in the encounter deck discard pile"). With the deck empty nothing happens.
-  z.strictObject({ verb: z.literal("RevealUnderworld"), discardTrait: z.string().min(1).optional(), ...when }),
+  z.strictObject({ verb: z.literal("RevealUnderworld"), discardTrait: z.string().min(1).optional(), discardType: z.enum(["objective"]).optional(), ...when }),
   // "Shuffle the underworld deck into the encounter deck" (06013:B:1): every card of the underworld deck joins the encounter deck, facedown, and the encounter deck is shuffled. The cards stacked under locations stay there; the deck no longer exists, so a later Underworld takes nothing.
   z.strictObject({ verb: z.literal("ShuffleUnderworldIntoEncounterDeck"), ...when }),
   // "Reveal the top card of the encounter deck, resolve its effects, and discard it" (06016:A:1): the top card goes faceup to the encounter discard pile and never enters play or the staging area; its Doomed threat, When Revealed effects and Surge resolve as in a reveal, and the Forced effects that hear a card revealed from the encounter deck (06016:A:2) hear it. An empty encounter deck is reset from the discard pile first.
@@ -105,8 +105,8 @@ const VERBS = [
   // revealed. `resolve` (Lying in Wait): the When Revealed effects of each card turned resolve too and a location is added to the staging area; `shadow` (Brutal Uruk): each enemy turned is dealt a shadow card.
   z.strictObject({ verb: z.literal("TurnHiddenCards"), who: z.enum(["actor", "firstPlayer", "eachPlayer"]), resolve: z.literal(true).optional(), shadow: z.literal(true).optional(), ...when }),
   // "Turn a hidden card faceup. If that card is an enemy, deal 3 damage to it" (06132:A:2): one hidden card of a player the actor chooses among those who hold one, picked blind with the game's seed, turned as above; an enemy takes `damageEnemy` damage before it engages and one destroyed never engages.
-  // `seat` is the engine's own: the player chosen.
-  z.strictObject({ verb: z.literal("TurnHiddenCard"), damageEnemy: z.number().int().positive().optional(), seat: z.number().int().min(0).optional(), ...when }),
+  // `seat` is the engine's own: the player chosen. `own`: the card is one of the acting player's own, picked blind ("Turn 1 hidden card in your play area faceup", 902605:A:3). `markTreachery`: the effect's X becomes 1 when the card turned was a treachery, else 0 ("If it is a treachery card", 902605:A:3). A Shadow effect with this verb runs in a frame, so the effect's X and the `thenResolves` mark of a take before it live in the frame (902605:A:3, 902608:A:2).
+  verbFlags(z.strictObject({ verb: z.literal("TurnHiddenCard"), damageEnemy: z.number().int().positive().optional(), seat: z.number().int().min(0).optional(), own: z.literal(true).optional(), markTreachery: z.literal(true).optional(), ...when }), { runsInFrame: true }),
   // "The first player discards 1 hidden card" (06128:A:3): one hidden card of the player, chosen at random, goes to the encounter discard pile unresolved: nothing engages and no When Revealed resolves.
   z.strictObject({ verb: z.literal("DiscardHiddenCard"), who: z.enum(["actor", "firstPlayer"]), ...when }),
   // "Place Faramir and Lord Alcaron under Captured!" (06118:A:1): each card in play with one of these codes lies under the source stage, still in play and controlled by nobody, committed to nothing.
@@ -126,6 +126,32 @@ const VERBS = [
   // "he makes an additional attack after this one" for each shadow card with no shadow effect he was dealt for the attack that has ended (06152:A:2, several shadow cards): the source enemy makes one immediate attack, dealt a shadow card of its own, and leaves the rest for the end of that attack, one after another (an attack is in progress at a time). `left`: the engine's own, the attacks still to come when the verb runs again at the end of
   // an attack; no record names it. src/rules/families/pelargir/vale/additional.ts.
   z.strictObject({ verb: z.literal("AttackPerBlankShadow"), left: z.number().int().positive().optional(), ...when }),
+  // The source, an enemy that would be damaged, leaves play and goes facedown into the play area of a player chosen at random with the game's seed as a hidden card, with no tokens, shadow cards or attachments; the damage is not placed ("a random player takes it facedown as a hidden card in his play area instead", 902603:A:2). It is
+  // not destroyed. A record cancels the damage first (CancelDamage). src/rules/families/pelargir/nightmare/hidden.ts.
+  z.strictObject({ verb: z.literal("TakeSourceAsHidden"), ...when }),
+  // Each player turns each hidden card faceup, every list taken before any card is turned (as TurnHiddenCards `eachPlayer`); then each player takes as many hidden cards as he just turned ("Each player then takes hidden cards equal to the number of hidden cards he just turned faceup", 902608:A:1).
+  z.strictObject({ verb: z.literal("TurnThenTakeHidden"), ...when }),
+  // The actor takes as many hidden cards as the amount, read once as the effect starts ("take 1 hidden card for each questing hero he controls", 902607:A:2).
+  z.strictObject({ verb: z.literal("TakeHiddenCountOf"), amount: positiveAmountSchema, ...when }),
+  // The actor removes `amount` of the heroes he controls that are committed to the quest from the quest, choosing each one; as many as he has when he has fewer ("remove one hero he controls from the quest for each hidden card in his play area", 902607:A:2). The amount is read once, as the effect starts.
+  z.strictObject({ verb: z.literal("RemoveHeroesFromQuest"), amount: positiveAmountSchema, ...when }),
+  // The Steward's Fear Nightmare (902201:A:3, A:4): "shuffle it into the underworld deck" / "shuffle it back into the underworld deck". The card the reference names (`card`, the enemy the answered event is about by default), or each card in play that matches `pick` (a Clue in the staging area),
+  // leaves where it lies and joins the underworld deck facedown; the deck is shuffled with the game's seed. Nothing happens with no such card. src/rules/families/pelargir/nightmare/underworld-nightmare.ts.
+  z.strictObject({ verb: z.literal("ShuffleIntoUnderworld"), card: cardRefSchema.optional(), pick: pickSchema.optional(), ...when }).refine((verb) => (verb.card == null) !== (verb.pick == null), "ShuffleIntoUnderworld names a card or a pick, not both"),
+  // "Place Murderous Turncoat facedown underneath the active location" (902204:A:2): the card the reference names (the source by default) leaves where it lies and goes facedown under the active location, as an Underworld card does: it is revealed and staged when that location leaves play.
+  // Nothing happens with no active location.
+  z.strictObject({ verb: z.literal("StackUnderActive"), card: cardRefSchema.optional(), ...when }),
+  // "Reveal at random one of the Plot cards removed from the game during setup. Add that card to the staging area" (902206:A:2): one card at random (the game's seed) among the removed-from-game cards with the Trait is revealed by the actor as an encounter card (rr.reveal, faq.reveal-and-add).
+  // Nothing happens with none. `clearsSource`: every token (progress and resource) comes off the source card first, whether or not a card is left to reveal ("remove all tokens from it and reveal ...": the tokens go before the reveal, and the 4-token check is read once, before them).
+  z.strictObject({ verb: z.literal("RevealRemoved"), trait: z.string().min(1), clearsSource: z.literal(true).optional(), ...when }),
+  // "Reveal all facedown cards underneath Arched Tunnel, one at a time" (902208:A:2): each facedown card under the source is revealed by the actor in full as an encounter card (the first one first) and so added to the staging area. Nothing happens with none.
+  z.strictObject({ verb: z.literal("RevealStackUnder"), ...when }),
+  // "Each player must trigger the prowl keyword on each enemy engaged with him, as if that enemy had just been revealed from the encounter deck" (902308:A:1; ats.prowl): the actor resolves the Prowl of each enemy engaged with him, one after the other, as the enemy's own Prowl record does
+  // (the group discard of resources). An enemy with no Prowl adds nothing. Run inside a ForEachPlayer. src/rules/families/pelargir/nightmare/prowl.ts.
+  z.strictObject({ verb: z.literal("TriggerProwl"), ...when }),
+  // "Add resources to each hero's resource pool until each hero has 5 resources" (902301:A:3), "each hero with fewer than 3 resources gains resources until it has 3" (902301:A:4): every hero in play, any player's, with fewer than `amount` resources is given the missing ones. A hero that holds that many or more is left as it is.
+  // It runs at the top level of a Setup (setupRuns); a hero that cannot gain resources from a card effect (`noCardResources`) gains none.
+  verbFlags(z.strictObject({ verb: z.literal("TopUpResources"), amount: z.number().int().positive(), ...when }), { setupRuns: "top" }),
 ] as const;
 
 const TRIGGERS = [
@@ -141,9 +167,18 @@ const TRIGGERS = [
   // About a location a player took control of (TakeControlOfLocation): the seat is the player who took it, the subject the location ("After a player takes control of Makeshift Fortification", 22017:A:2, 22018:A:2). Announced in a game with a record that names it
   // (src/rules/families/pelargir/location-control.ts), so no other game's events change.
   "controlTaken",
+  // About an enemy that was just turned faceup as a hidden card and has engaged the player it was turned for (the seat); the subject is the enemy ("After Orc Trickster is turned faceup as a hidden card", 902603:A:1, 902604:A:2). Announced in a game with a record that names it (families/pelargir/hidden-turn.ts).
+  "hiddenTurned",
+  // About a player who turned one or more hidden cards faceup with one instruction, announced once it is done, with no subject: every card in play hears it ("After you turn 1 or more hidden cards faceup", 902606:A:1). Announced in a game with a record that names it.
+  "hiddenCardsTurned",
+  // About a hero's player who discarded resources from a hero's pool (DiscardResources, Prowl included; not spent): the seat is the player, the amount the resources discarded ("resources discarded or spent by the first player", 902307:A:1). Announced only in a game with a record that
+  // names it (src/rules/families/costs/verbs.ts).
+  "resourcesDiscarded",
 ] as const;
 
 const FLAGS = [
+  // On a location, until the end of the phase: the progress from questing successfully that the active location could not take is placed on this card before it is placed on the current quest ("remaining progress made beyond the active location's quest points is placed on the chosen location", 902501:A:3; src/rules/families/pelargir/nightmare/leftover.ts).
+  "leftoverProgressHere",
   // On an enemy until the end of the attack: the combat damage of its attack goes to the hero that holds the card with `takesAttackDamage`, if one does, and not to the defender ("Any damage dealt by this attack is dealt to the hero with Alcaron's
   // Scroll attached, if able", 05020:A:2, 05024:A:2; src/rules/families/defense/damage.ts damageGoesTo asks families/pelargir/scroll.ts).
   "damageToScroll",
@@ -160,7 +195,7 @@ const FLAGS = [
   "firstEnemyNoted",
   // On an ally objective while it lies in the staging area (a constant with `condition: sourceIn staging`): it is committed to the current quest ("While Celador is in the staging area, he is committed to the current quest", 05025:A:1). It counts the stat the quest
   // uses (Willpower, Attack under Battle, Defense under Siege) in the quest total, is a character committed to the quest for every pick and count, and takes archery damage; an ally in play that no player controls leaves play as a guarded ally does (the record
-  // sets `guardedAlly` with it). src/rules/families/pelargir/committed.ts; read by rules/quest/quest.ts committedWillpower, rules/interpret/pick.ts and rules/combat/combat.ts archeryRecipients.
+  // sets `guardedAlly` with it). src/rules/families/pelargir/committed.ts; read by rules/quest/quest.ts committedWillpower, rules/interpret/pick.ts and rules/combat/archery.ts archeryRecipients.
   "committedInStaging",
   // On a quest stage (target `self`, with its own `condition`): once the stage is completed the quest goes on to the stage after the next one, which is bypassed ("advance to stage 3A (bypassing stage 2)", 05068:B:2, 05069:B:4). Read by rules/quest/quest.ts
   // advanceStage (families/pelargir/stage-skip.ts).
@@ -218,12 +253,19 @@ const FLAGS = [
   "shieldedByBodyguard",
   // On an enemy until the end of the attack: a shadow effect ended this attack ("Attacking enemy engages the next player and makes an immediate attack", 06148:A:2), so no damage is dealt and no shadow card that is left resolves (src/rules/combat/shadow.ts resolveAttack asks families/pelargir/vale/switch.ts).
   "attackSwitched",
+  // On an enemy while it is in play (target `self`): no hero with no resources in its pool can be declared as an attacker or a defender against it ("Each hero with no resources in its resource pool cannot be declared as an attacker or defender against Drúadan Warrior", 902303:A:2).
+  // Read by the family's combat hooks (src/rules/families/pelargir/nightmare/engage-bars.ts).
+  "barsResourcelessHeroes",
+  // On an enemy while it is in play (target `self`): the resources a player must spend as an additional cost to optionally engage it ("you must spend 2 resources", 902304:A:2). A player whose heroes hold fewer cannot engage it optionally; the cost is taken from his heroes' pools, the richest
+  // pool first (src/rules/families/pelargir/nightmare/engage-bars.ts, the family's optional-engagement hook and optional-engage.ts).
+  "optionalEngageResources",
 ] as const;
 
 // The underworld deck lies set aside facedown, and the Villain and the Plot the Setup hides stay set aside facedown (06011:A:1): the table lists them as facedown cards without a name.
 // The Blood of Gondor: every set-aside encounter card is a hidden card (the objective allies are in play from the Setup).
 const ASIDE_SECRETS = [
   { verb: "TakeHiddenCard", deck: true },
+  { verb: "TakeSourceAsHidden", deck: true },
   { verb: "BuildUnderworldDeck", codes: ["codes"] },
   { verb: "HideOneAside", codes: ["codes"] },
 ] as const;

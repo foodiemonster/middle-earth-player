@@ -1,6 +1,6 @@
 // Conditions a family or a scenario box reads from its own state: objectives, the prisoner, the island, side quests, the campaign, the burden deck, the Stormcaller, the Havens Burn and the heading.
 import { encounterHolds, underBurnHolds } from "../../families/aflame/values.ts";
-import { locationThreatHolds } from "../../families/grapple/values.ts";
+import { grappledSelfHolds, locationThreatHolds } from "../../families/grapple/values.ts";
 import { islandHolds } from "../../families/island/pick.ts";
 import { freeOfEncounters } from "../../families/objectives/index.ts";
 import { controlledByPlayers } from "../../families/objectives/control.ts";
@@ -20,7 +20,7 @@ export const scenarioHandlers = {
   freeOfEncounters: (state, _condition, scope) => freeOfEncounters(state, scope.sourceId),
   controlledByPlayers: (state, _condition, scope) => controlledByPlayers(state, scope.sourceId),
   prisoner: (state, condition) => (prisonerHero(state) != null) === condition.is,
-  island: (state, condition) => islandHolds(state, condition),
+  island: (state, condition, scope) => islandHolds(state, condition, scope.sourceId),
   pursuit: (state, condition) => campaignHolds(state, condition),
   picked: (state, condition) => campaignHolds(state, condition),
   anyHand: (state, condition) => campaignHolds(state, condition),
@@ -35,8 +35,9 @@ export const scenarioHandlers = {
   campaign: (state) => Object.values(state.cards).some((card) => card.zone === "campaign"),
   upgraded: (state, condition) => state.campaignFacts?.upgraded?.includes(condition.code) === true,
   // The aflame family's: the cards underneath The Havens Burn (families/aflame/values.ts).
-  encounterHas: (state, condition, _scope, ctx) => encounterHolds(state, condition, ctx),
+  encounterHas: (state, condition, _scope, ctx) => encounterHolds(state, condition, ctx) !== (condition.none === true),
   underBurn: (state, condition, _scope, ctx) => underBurnHolds(state, condition, ctx),
   corsairHas: (state) => corsairHolds(state),
   locationThreat: (state, condition, _scope, ctx) => locationThreatHolds(state, condition, ctx),
+  grappledSelf: (state, _condition, scope) => grappledSelfHolds(state, scope.sourceId),
 } satisfies Partial<ConditionHandlers>;

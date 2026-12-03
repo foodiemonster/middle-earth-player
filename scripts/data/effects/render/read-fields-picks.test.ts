@@ -63,6 +63,7 @@ describe("effects render read fields, picks", () => {
     lowestAttack: true,
     lowestThreat: true,
     highestCost: true,
+    mostResources: true,
     highestWillpower: true,
     highestEngagementCost: true,
     lowestEngagementCost: true,
@@ -77,6 +78,7 @@ describe("effects render read fields, picks", () => {
     safe: true,
     reanimated: true,
     isSource: true,
+    notSource: true,
     allInPlay: true,
     copyOfDefender: true,
     minDamage: 3,
@@ -108,6 +110,7 @@ describe("effects render read fields, picks", () => {
     highestThreat: true,
     highestAttack: true,
     notHost: true,
+    minWillpower: 3,
   };
   const SAMPLES: readonly Obj[] = [
     BIG,
@@ -128,7 +131,7 @@ describe("effects render read fields, picks", () => {
     { type: "player", control: "any", highestThreat: true },
     { type: "card", control: "any" },
     { type: "card", control: "any", lootKeyword: true, minProgress: 2, island: "temple", aflame: true, lowestAflame: true, attackingEnemy: true, uncharted: true, nemesis: true, sameTitleAs: "picked", guardsHero: true, hasFacedownUnder: true, facedownUnder: true, guardsCard: true, guardsNamed: "Urdug's Horn", engagedThisRound: true },
-    { type: "card", control: "any", objectiveLocation: true, notCardType: "ally", maxCost: 2, fewerHitPointsThan: "attackingEnemy", captured: "rescued", minResources: 4, noVictory: true, maxDefense: 1, minAttack: 2, oddCost: true, intoPlay: true, heroSphere: true, embassy: "player", burden: true, side: "B", sharesTrait: "host", hostForPicked: true, fromDeck: "evilCreatures", doubleSided: true },
+    { type: "card", control: "any", objectiveLocation: true, notCardType: "ally", maxCost: 2, costlessIsZero: true, fewerHitPointsThan: "attackingEnemy", captured: "rescued", minResources: 4, noVictory: true, maxDefense: 1, minAttack: 2, oddCost: true, intoPlay: true, heroSphere: true, embassy: "player", burden: true, side: "B", sharesTrait: "host", hostForPicked: true, fromDeck: "evilCreatures", doubleSided: true },
     { type: "character", control: "any", poisoned: true, unconscious: true, mostPoison: true, poison: true },
     { type: "character", control: "any", poisoned: false, unconscious: false },
     { type: "card", control: "any", aflame: false, attackingEnemy: false, uncharted: false, doubleSided: false, noVictory: false, engagedThisRound: false, island: "secret", captured: "hosts", embassy: "encounter", sharesTrait: "activeLocation", sameTitleAs: "activeLocation" },
@@ -137,8 +140,10 @@ describe("effects render read fields, picks", () => {
     { type: "card", control: "you", sameTitleAsDiscarded: true },
     { type: "card", control: "any", guardsCaptive: true, heldBySource: true, ownedByActor: true, unattached: true, costAboveDiscardedThreat: true },
     { type: "card", control: "any", guardsCaptive: false },
+    { type: "location", control: "any", stacked: true, earlierCopy: true },
+    { type: "hero", control: "any", assassinated: true },
     { type: "card", control: "any", inOrcsArea: true },
-    { type: "card", control: "any", island: "here", sharesTrait: "self" },
+    { type: "card", control: "any", island: "here", sharesTrait: "self", onSubject: true },
   ];
   const render: Render = (value, ctx) => renderPick(value, ctx);
 

@@ -23,9 +23,18 @@ export function enemiesInPlay(state: ScenarioState, ctx: ReduceContext, trait?: 
   return [...staged, ...engaged].filter((id) => trait == null || hasTrait(state, id, trait, ctx));
 }
 
+/** The enemies a DealShadowInPlay with no target reaches: those in play, narrowed to the staging area or to the enemies engaged with the seat the effect runs for (`scope`), without the enemies that attacked this phase or are attacking now (`notAttacked`). */
+function scoped(state: ScenarioState, instruction: Verb<"DealShadowInPlay">, focus: Focus, ctx: ReduceContext): string[] {
+  let ids = enemiesInPlay(state, ctx, instruction.trait);
+  if (instruction.scope === "staging") ids = ids.filter((id) => state.cards[id]?.zone === "staging");
+  if (instruction.scope === "engaged") ids = ids.filter((id) => (state.seats[focus.seat]?.engaged ?? []).includes(id));
+  if (instruction.notAttacked === true) ids = ids.filter((id) => state.pendingAttack?.enemyId !== id && !state.resolvedAttacks.some((key) => (key.split("@")[0] ?? key) === id));
+  return ids;
+}
+
 /** DealShadowInPlay: one shadow card for each enemy in play (the staging area's first, then the players'), or for the enemy `target` names wherever it is. A card that is not an enemy in play gets none. */
 export function dealShadowInPlay(state: ScenarioState, instruction: Verb<"DealShadowInPlay">, focus: Focus, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
-  const ids = instruction.target ? [refCard(state, instruction.target, frameScope(state, focus.seat, focus.sourceId))] : enemiesInPlay(state, ctx, instruction.trait);
+  const ids = instruction.target ? [refCard(state, instruction.target, frameScope(state, focus.seat, focus.sourceId))] : scoped(state, instruction, focus, ctx);
   let next = state;
   for (const id of ids) {
     const enemy = id ? next.cards[id] : undefined;
@@ -35,13 +44,16 @@ export function dealShadowInPlay(state: ScenarioState, instruction: Verb<"DealSh
   return next;
 }
 
-/** Whether the Travel line deals a shadow card to each enemy in play and the encounter deck cannot supply one for every enemy: the cost is paid completely or not at all (rr.cost, rr.travel). */
+/** Whether the Travel line deals a shadow card to each enemy in play and the encounter deck cannot supply one for every enemy, or no enemy is in play to be dealt one (the cost could change nothing): the cost is paid completely or not at all (rr.cost, rr.travel). */
 export function dealShadowUnpayable(state: ScenarioState, instruction: Instruction, ctx: ReduceContext): boolean {
-  return instruction.verb === "DealShadowInPlay" && instruction.target == null && state.encounterDeck.length < enemiesInPlay(state, ctx, instruction.trait).length;
+  if (instruction.verb !== "DealShadowInPlay" || instruction.target != null) return false;
+  const enemies = enemiesInPlay(state, ctx, instruction.trait).length;
+  return enemies === 0 || state.encounterDeck.length < enemies;
 }
 
 /** The amount `shadowCardsInPlay`: every shadow card dealt to an enemy in play. Null for any other amount. */
 export function shadowCardsInPlayAmount(state: ScenarioState, found: Exclude<Amount, number>, ctx: ReduceContext): number | null {
+  if (found.shadowCardsStaged) return enemiesInPlay(state, ctx).filter((id) => state.cards[id]?.zone === "staging").reduce((sum, id) => sum + shadowCards(state.cards[id]).length, 0);
   return found.shadowCardsInPlay ? enemiesInPlay(state, ctx).reduce((sum, id) => sum + shadowCards(state.cards[id]).length, 0) : null;
 }
 
@@ -53,7 +65,10 @@ export function flipTwoSided(state: ScenarioState, instruction: Verb<"FlipTwoSid
   return flipInPlace(state, { verb: "FlipInPlace", code, into }, ctx, steps);
 }
 
-/** The shadow cards left dealt at the end of the combat phase that are discarded: while the table keeps them (`keepShadowCards`) only the faceup ones (a card the attack of its enemy turned up was resolved and goes); a card Black Númenórean keeps (`keptShadow`, 21032:A:2) stays. */
+/** The shadow cards left dealt at the end of the combat phase that are discarded: while the table keeps them (`keepShadowCards`, or the enemy they lie on does) only the faceup ones (a card the attack of its enemy turned up was resolved and goes); a card Black Númenórean keeps (`keptShadow`, 21032:A:2) stays. */
 export function discardableShadow(state: ScenarioState, shadowId: string): boolean {
-  return (!flagged(state, "table", "keepShadowCards") || state.cards[shadowId]?.face === "up") && !keptShadow(state, shadowId);
+  // `keepShadowCards` held by the enemy the card was dealt to keeps only that enemy's shadow cards ("Do not discard unresolved shadow cards from Shelob", 907201:A:2).
+  const enemyId = state.cards[shadowId]?.host;
+  const kept = flagged(state, "table", "keepShadowCards") || (enemyId != null && flagged(state, enemyId, "keepShadowCards"));
+  return (!kept || state.cards[shadowId]?.face === "up") && !keptShadow(state, shadowId);
 }

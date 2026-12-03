@@ -10,15 +10,21 @@ import type { ScenarioState } from "../../core/state.ts";
 import type { Focus } from "../index.ts";
 import { engageCaptiveHolders, returnAttachedByName } from "./captor.ts";
 import { engageTopDiscarded } from "./engage.ts";
-import { buryDamaged, placeDestroyedUnder, placeRandomHandUnder } from "./orcs-search.ts";
+import { engageAttachedEnemy, pickOutOfPlayEnemy } from "./mugash.ts";
+import { buryDamaged, placeCardUnder, placeDestroyedUnder, placeRandomHandUnder } from "./orcs-search.ts";
+import { damageCostUnpayable } from "../nightmare/travel.ts";
+import { engageHighestUnpayable } from "./travel.ts";
 import { triggerScour } from "./scour.ts";
 import { announceThreatZero, attackNalir, eliminateAtLevel } from "./nalir.ts";
-import { drawSelfIntoHand } from "./hand.ts";
-import { createOutOfPlayDecks, discardEliminatedDecks, revealOutOfPlay, shuffleHandCardIntoOutOfPlay, shuffleIntoOutOfPlayDecks } from "./outofplay.ts";
+import { drawSelfIntoHand, optionalEngageHandBarred } from "./hand.ts";
+import { createOutOfPlayDecks, discardEliminatedDecks, revealOutOfPlay, shuffleCopyIntoOutOfPlayDecks, shuffleHandCardIntoOutOfPlay, shuffleIntoOutOfPlayDecks } from "./outofplay.ts";
 import { capRefresh } from "./refresh-cap.ts";
 import { revealChosenFromDiscard } from "./reveal-chosen.ts";
 import { inOwnSurgeChain } from "./surge-chain.ts";
+import { darkPathwaySurge, attackBar, defenseBar } from "./nightmare-bars.ts";
+import { engageEachDiscarded, engageSeatOfKeyOrGuardian, putTopmostEnemyFromDiscard, removeAllEnemyTime, removeAllEnemyTimeUnpayable } from "./nightmare-moves.ts";
 import { removeTimeFromQuest } from "./time.ts";
+import { announceProgressRemoved } from "./progress-removed.ts";
 import { announceAlliesOverLimit, announceTrialKey, engageSeats } from "./trial-sweeps.ts";
 import { addInPlayToVictory, addPickedToStaging, advanceToChosenStage, attachPickedToPrevious, pickSetAside, revealFromVictory, shufflePickedIntoBottom } from "./trials.ts";
 
@@ -34,6 +40,12 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
       return createOutOfPlayDecks(state, instruction);
     case "ShuffleIntoOutOfPlayDecks":
       return shuffleIntoOutOfPlayDecks(state, instruction);
+    case "ShuffleCopyIntoOutOfPlayDecks":
+      return shuffleCopyIntoOutOfPlayDecks(state, instruction);
+    case "PickOutOfPlayEnemy":
+      return pickOutOfPlayEnemy(state, instruction, focus, ctx, steps);
+    case "EngageAttachedEnemy":
+      return engageAttachedEnemy(state, instruction, ctx, steps);
     case "RevealOutOfPlay":
       return revealOutOfPlay(state, instruction, focus, ctx, steps);
     case "ReturnAttachedEnemy":
@@ -70,8 +82,19 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
       return placeRandomHandUnder(state, instruction, steps);
     case "PlaceDestroyedUnder":
       return placeDestroyedUnder(state, instruction, focus);
+    case "PlaceCardUnder":
+      return placeCardUnder(state, instruction, focus, steps);
     case "ExcessToActiveLocation":
       return state.pendingAttack ? { ...state, pendingAttack: { ...state.pendingAttack, excessToActive: currentCause(steps, UNATTRIBUTED) } } : state;
+    case "PutTopmostEnemyFromDiscard":
+      return putTopmostEnemyFromDiscard(state, instruction, focus, ctx, steps);
+    case "EngageEachDiscarded":
+      return engageEachDiscarded(state, focus, ctx, steps);
+    case "EngageSeatOfKeyOrGuardian":
+      return engageSeatOfKeyOrGuardian(state, instruction, focus, ctx, steps);
+    case "RemoveAllEnemyTime":
+      return removeAllEnemyTime(state, ctx);
+    case "FirstTreacheryWithoutSurgeSurges":
     case "EngageCaptiveHolder":
     case "EngageSeat":
     case "BuryDamagedLocations":
@@ -81,4 +104,4 @@ export function run(state: ScenarioState, instruction: Instruction, focus: Focus
   }
 }
 
-export const manifest: RulesFamily = { name: "ring-maker", verbs: ["NoteEncounterDiscards", "RemoveTimeFromQuest", "DrawSelfIntoHand", "EngageTopDiscarded", "CreateOutOfPlayDecks", "ShuffleIntoOutOfPlayDecks", "RevealOutOfPlay", "ShuffleHandCardIntoOutOfPlay", "ReturnAttachedEnemy", "RevealChosenFromDiscard", "CapRefresh", "EngageCaptiveHolder", "AdvanceToChosenStage", "PickSetAside", "AttachPickedToPrevious", "AddPickedToStaging", "ShufflePickedIntoBottom", "RevealFromVictory", "AddInPlayToVictory", "EngageSeat", "AttackNalir", "EliminateAtLevel", "TriggerScour", "BuryDamagedLocations", "PlaceRandomHandUnder", "PlaceDestroyedUnder", "ExcessToActiveLocation"], run, settle: { sweep: (state, ctx, steps) => buryDamaged(announceThreatZero(announceAlliesOverLimit(announceTrialKey(engageSeats(discardEliminatedDecks(engageCaptiveHolders(state, ctx, steps)), ctx, steps), ctx), ctx), ctx), ctx, steps) }, deckReset: { hold: inOwnSurgeChain } };
+export const manifest: RulesFamily = { name: "ring-maker", verbs: ["NoteEncounterDiscards", "RemoveTimeFromQuest", "DrawSelfIntoHand", "EngageTopDiscarded", "CreateOutOfPlayDecks", "ShuffleIntoOutOfPlayDecks", "RevealOutOfPlay", "ShuffleHandCardIntoOutOfPlay", "ReturnAttachedEnemy", "RevealChosenFromDiscard", "CapRefresh", "EngageCaptiveHolder", "AdvanceToChosenStage", "PickSetAside", "AttachPickedToPrevious", "AddPickedToStaging", "ShufflePickedIntoBottom", "RevealFromVictory", "AddInPlayToVictory", "EngageSeat", "AttackNalir", "EliminateAtLevel", "TriggerScour", "BuryDamagedLocations", "PlaceRandomHandUnder", "PlaceDestroyedUnder", "ExcessToActiveLocation", "PutTopmostEnemyFromDiscard", "EngageEachDiscarded", "EngageSeatOfKeyOrGuardian", "RemoveAllEnemyTime", "FirstTreacheryWithoutSurgeSurges", "PlaceCardUnder", "ShuffleCopyIntoOutOfPlayDecks", "PickOutOfPlayEnemy", "EngageAttachedEnemy"], run, settle: { sweep: (state, ctx, steps) => buryDamaged(announceProgressRemoved(announceThreatZero(announceAlliesOverLimit(announceTrialKey(engageSeats(discardEliminatedDecks(engageCaptiveHolders(state, ctx, steps)), ctx, steps), ctx), ctx), ctx), ctx, steps), ctx, steps) }, deckReset: { hold: inOwnSurgeChain }, revealed: darkPathwaySurge, combat: { attack: attackBar, defense: defenseBar }, optionalEngage: optionalEngageHandBarred, travel: { unpayable: (state, instruction, ctx, locationId) => removeAllEnemyTimeUnpayable(state, instruction, ctx) || damageCostUnpayable(state, instruction, ctx, locationId) || engageHighestUnpayable(state, instruction, ctx) } };

@@ -11,6 +11,7 @@ import { flagged, inPlay, livingSeats } from "../../core/state.ts";
 import { moveCard } from "../../core/zones.ts";
 import { frameScope, resolveAmount } from "../../interpret/amounts.ts";
 import type { ReduceContext } from "../../interpret/interpret.ts";
+import { holds } from "../../interpret/conditions.ts";
 import { pickCandidates } from "../../interpret/pick.ts";
 import { askTarget } from "../../windows/choices.ts";
 import { effectData } from "../encounter/moves.ts";
@@ -19,13 +20,15 @@ import type { Focus } from "../index.ts";
 
 type Verb<Name extends Instruction["verb"]> = Extract<Instruction, { verb: Name }>;
 
-/** LimitDeckSize: a deck (the cards in the deck and the hand) over `max` cards is brought down to it by discarding cards from the top of the deck, as TrimDeck trims a deck; a smaller one is left as it is. */
+/** LimitDeckSize: a deck (the cards in the deck and the hand) over `max` cards is brought down to it by discarding cards from the top of the deck (or removing them from the game with `outOfGame`), as TrimDeck trims a deck; a smaller one is left as it is. */
 export function limitDeckSize(state: ScenarioState, instruction: Verb<"LimitDeckSize">, focus: Focus): ScenarioState {
   const seat = state.seats[focus.seat];
   if (!seat || seat.eliminated) return state;
   const over = seat.deck.length + seat.hand.length - instruction.max;
   if (over <= 0) return state;
-  return seat.deck.slice(0, over).reduce((next, id) => moveCard(next, id, { zone: "discard", seat: focus.seat }), state);
+  // `outOfGame`: the cards leave the game (Deadmen's Dike Nightmare, 903919:A:2) and no discard pile reads them.
+  const gone = instruction.outOfGame === true;
+  return seat.deck.slice(0, over).reduce((next, id) => moveCard(next, id, gone ? { zone: "removed" } : { zone: "discard", seat: focus.seat }), state);
 }
 
 /**
@@ -53,10 +56,12 @@ export function damageExhaustedDiscardAttachment(state: ScenarioState, instructi
   if (instruction.left == null) {
     const amount = resolveAmount(state, instruction.amount, frameScope(state, focus.seat, focus.sourceId), ctx);
     if (amount <= 0) return state;
-    const targets = pickCandidates(state, { type: "character", control: "any", state: "exhausted" }, focus.seat, [], focus.sourceId, ctx);
+    const targets = pickCandidates(state, instruction.pick ?? { type: "character", control: "any", state: "exhausted" }, focus.seat, [], focus.sourceId, ctx);
     const dealt = targets.reduce((next, id) => placeDamage(next, id, amount, ctx.cards, steps, "framework", cause), state);
     const hurt = targets.filter((id) => (dealt.cards[id]?.damage ?? 0) > (state.cards[id]?.damage ?? 0));
-    return hurt.length === 0 ? dealt : queueFront(dealt, [{ instruction: { ...instruction, left: hurt }, seat: state.firstPlayer, chosen: null, cause }]);
+    // `discardWhen` is read when the damage is done: the attachments come off only while it holds.
+    const discards = instruction.discardWhen == null || holds(dealt, instruction.discardWhen, { actor: focus.seat, sourceId: focus.sourceId, returned: 0 }, ctx);
+    return hurt.length === 0 || !discards ? dealt : queueFront(dealt, [{ instruction: { ...instruction, left: hurt }, seat: state.firstPlayer, chosen: null, cause }]);
   }
   const [id, ...rest] = instruction.left;
   const more = (next: ScenarioState): ScenarioState => (rest.length === 0 ? next : queueFront(next, [{ instruction: { ...instruction, left: rest }, seat: focus.seat, chosen: null, cause }]));

@@ -11,6 +11,7 @@ import type { CardInstance, ScenarioState } from "../../core/state.ts";
 import { flagged, updateCard } from "../../core/state.ts";
 import { noteProgressPlaced, reduceQuestProgress } from "../angmar/progress.ts";
 import { absorbProgress } from "../angmar/sponge.ts";
+import { cancelQuestProgress } from "../sea/bridge.ts";
 
 /** The game deals encounter side quests, in a side quest deck of its own (emce.side-quests) or in its encounter deck (mec108.side-quests, `sideQuests`): the other games never read any of this. */
 export function hasSideQuests(state: Pick<ScenarioState, "piles" | "sideQuests">): boolean {
@@ -36,6 +37,11 @@ export function stagedSideQuests(state: ScenarioState, ctx: Pick<ReduceContext, 
 /** The main quest card cannot be the current quest in the quest phase while it holds `cannotBeCurrentQuest` ("During the quest phase, Secrets of Rhudaur cannot be chosen as the current quest", 10094:B:3): a side quest chosen at the start of the phase is the current quest, or the phase has none. */
 export function mainQuestBarred(state: ScenarioState): boolean {
   return state.phase === "Quest" && state.questStage != null && flagged(state, state.questStage, "cannotBeCurrentQuest");
+}
+
+/** Whether no progress is placed on the current quest now ("no progress can be placed on the current quest this round", 906007:A:1; faq.lasting-effects): the table flag `noProgressOnCurrentQuest` follows the current quest as it changes. With `stageId`, on that main quest stage, which is the current quest while no side quest is; without it, on whatever the current quest is, a side quest too, and the active location's share first as well. */
+export function currentQuestBarred(state: ScenarioState, stageId?: string): boolean {
+  return flagged(state, "table", "noProgressOnCurrentQuest") && (stageId == null || (stageId === state.questStage && currentSideQuest(state) == null));
 }
 
 /** The quest card that is the current quest now: the side quest chosen until the end of the phase, else the main quest card; null in the quest phase when the main quest card is barred and no side quest was chosen. */
@@ -64,9 +70,13 @@ export function placeOnCurrentSideQuest(from: ScenarioState, wanted: number, car
   const id = currentSideQuest(from);
   // Progress that would be placed on a quest card first fills the sponges in the staging area (Forbidden Descent, 10101:A:1); with no side quest current it goes on to the main quest card.
   const absorbed = id ? absorbProgress(from, wanted, cards, steps) : { state: from, remaining: wanted };
-  const state = absorbed.state;
+  const absorbedState = absorbed.state;
   // Each Orc Grunts in play reduces the progress placed on the current side quest by 1 (10130:A:2); with none current the main quest card reduces it (quest.ts putOnStage).
-  const amount = id ? reduceQuestProgress(state, absorbed.remaining) : absorbed.remaining;
+  const reduced = id ? reduceQuestProgress(absorbedState, absorbed.remaining) : absorbed.remaining;
+  // Umbar Bridge's cancel (905405:A:1) and Cobas Haven's cap (905301:A:4) read the current quest, a side quest included.
+  const capped = id ? cancelQuestProgress(absorbedState, reduced) : { state: absorbedState, amount: reduced };
+  const state = capped.state;
+  const amount = capped.amount;
   if (amount <= 0) return { state, remaining: 0 };
   const quest = id ? state.cards[id] : undefined;
   if (!id || !quest) return { state, remaining: amount };

@@ -217,7 +217,9 @@ const forEachPlayerSchema = verbFlags(z.strictObject({
   // Ambushing Orcs, 900902:A:1) the other players follow, in player order (src/rules/families/guardian/seats.ts).
   // `otherThanGuardian`: each player but him, in player order ("reduce the threat of each player not guarding Gollum by 2", 02133:A:2).
   // `engaged`: only the player the source enemy is engaged with ("the engaged player chooses", 901703:A:2); nobody when it is not engaged.
-  seats: z.enum(["guardian", "otherThanGuardian", "engaged"]).optional(),
+  // `atStage`: the players at the source's stage, the seats that share the staging area the source lies in (or the stage it is attached to) once stages are separate, every player before ("each player at this stage deals 2 damage", 906602:A:2).
+  // `rescuers`: the owners of the cards the last rescue returned, the first player first, each once ("that player" who rescued cards, 904102:A:2; mec108.captured-cards).
+  seats: z.enum(["guardian", "otherThanGuardian", "engaged", "atStage", "rescuers"]).optional(),
   // At most this many players, in the order the effect runs ("one different 0 cost location per player (limit 2)", 51048:A:1).
   limit: z.number().int().positive().optional(),
   // An Each runs for the player acting: "deal 1 damage to each character controlled by the player guarding Gollum" is an Each of the characters he controls (02138:A:2).
@@ -318,6 +320,8 @@ export const effectSchema = z.strictObject({
   // The event happened to the source controller (`you`: "After you engage an enemy") or to another player (`other`).
   eventSeat: z.enum(["you", "other"]).optional(),
   // Any player may use this Action or Response, not only its controller ("Any player may trigger this ability").
+  // A Setup record of a Nightmare setup card that acts for each player and must resolve before the quest card's Setup does (904801:A:3: its searches replace a step of the quest card's): its frames go down after the quest card's, so they resolve first (families/nightmare/setup.ts).
+  resolvesFirst: z.literal(true).optional(),
   anyPlayer: z.boolean().optional(),
   // This Response is the player's the event happened to, whoever controls the source ("the engaged player may ...", 12125:A:3): the seat of the event answers it, and it is not offered when the event names no seat.
   // `guardian`: the player guarding Gollum answers it ("the player guarding Gollum may choose a new player to guard him", 02134:A:1).

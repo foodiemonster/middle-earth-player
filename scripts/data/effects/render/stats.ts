@@ -26,6 +26,7 @@ export const STAT_UNTIL: Readonly<Record<string, string>> = {
   endOfPhase: "until the end of the phase",
   endOfRound: "until the end of the round",
   endOfCombat: "until the combat phase ends, that is until the refresh phase begins",
+  endOfQuestPhase: "until the end of the quest phase (revealed in another phase: the next quest phase)",
   endOfAttack: "until the end of the attack",
   whileSourceInPlay: "while this card is in play",
   whileSourceActive: "while this card is active",
@@ -37,6 +38,8 @@ export const untilWords = (until: unknown): string => STAT_UNTIL[str(until)] ?? 
 
 const TARGET_STAT: Readonly<Record<string, string>> = {
   stagingCards: "every enemy and location in the staging area, now and arriving there later while the effect lasts",
+  stagingLocations: "every location in the staging area, now and arriving there later while the effect lasts",
+  damagedStagingLocations: "every damaged location in the staging area, now and when damaged later while the effect lasts (a healed one, or one that leaves the staging area, loses it)",
   locationsInPlay: "every location in play (staging area or active) with the trait, now and arriving later while the effect lasts",
   heroes: "every hero in play",
   enemies: "every enemy in play, staged or engaged, now and entering later while the effect lasts",
@@ -63,6 +66,9 @@ const STAT_NOTE: Readonly<Record<string, string>> = {
   ...INVESTIGATION_STAT_NOTES,
   ...PELARGIR_STAT_NOTES,
   ...FLAG_NOTES,
+  progressPlacementCap: " (each placement of progress on the card is cut to this number, whoever places it; a card in the staging area only, the active location is not cut)",
+  treacheryUncancelable: " (the When Revealed and Shadow effects of a treachery card cannot be canceled; canceling the whole card, as a player card says, is not barred)",
+  cannotBeDiscardedByPlayer: " (a player card effect cannot discard it from play; an encounter card effect and a rule still can)",
   cannotLeaveStaging: " (nothing moves it out of the staging area: not an engagement, a return, a discard or an effect)",
   cannotBeEngaged: " (no player engages it: not optionally, not by an engagement check, not by an effect)",
   blankText: " (its text box is blank: its own effects do not apply, and its keywords do not unless keepsKeywords is also held; its Traits stay)",
@@ -76,6 +82,7 @@ const STAT_NOTE: Readonly<Record<string, string>> = {
   progressSponge: " (while it is in the staging area it takes the first 2 progress each round that would be placed on a quest card; each copy takes 2)",
   returnsUndeadOnRunOut: " (whenever the encounter deck runs out in the quest phase the topmost Undead enemy in the encounter discard pile returns to the staging area before the reset)",
   keepShadowCards: " (unresolved shadow cards are not discarded at the end of the combat phase, so those dealt to enemies that did not attack stay and add up; an enemy that attacks from the staging area keeps the shadow cards it holds and is dealt one more)",
+  cannotBePlacedUnder: " (it cannot be placed facedown under The Black Gate; an effect that places it there leaves it where it is)",
   blankShadowGains: " (a shadow card with no shadow effect of its own gains \"Shadow: Raise defending player's threat by\" this amount when it is flipped)",
   leavesStagingWhenDefeated: " (it cannot leave the staging area, except that damage that destroys it discards it)",
   resolvesHeldShadows: " (the shadow cards it holds as its first attack of the combat phase begins are not discarded first: they resolve with that attack and the card dealt for it)",
@@ -131,6 +138,7 @@ export const STAT_TEMPLATES: Readonly<Record<string, Template>> = {
     if (engaged) return engaged;
     if (i.what === "draw") return { text: `a player who does not control a ${pick(i.unlessControls, ctx)} cannot draw cards through card effects (the framework's draws are not card effects)`, read: ["what", "unlessControls"] };
     if (i.what === "travel" && i.withResources === true) return { text: "the players cannot travel to a location that holds resource tokens while this holds", read: ["what", "withResources"] };
+    if (i.what === "travel" && i.safeOnly === true) return { text: "the players cannot travel to a location with the Safe keyword while this holds", read: ["what", "safeOnly"] };
     if (i.what === "travel" && typeof i.exceptTitle === "string") return { text: `the players cannot travel to a location whose title is not ${i.exceptTitle} while this holds (the Trait is no title; another copy of the title may be traveled to)`, read: ["what", "exceptTitle"] };
     if (i.what === "travel" && i.exceptSelf === true) return { text: "the players cannot travel to any location but this one while this card is in play (a Travel Action is not traveling)", read: ["what", "exceptSelf"] };
     if (i.what === "travel") return { text: `the players cannot travel to ${typeof i.location === "string" ? `the location with code ${i.location}${typeof i.guarding === "string" ? ` that guards ${i.guarding}` : ""}` : typeof i.trait === "string" ? `locations with the trait ${i.trait}` : "this location"} while this holds`, read: ["what", "location", "guarding", "trait"] };

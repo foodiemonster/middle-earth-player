@@ -2,6 +2,7 @@
 import { pileOf } from "../core/piles.ts";
 import { consideredEngagedSeats } from "../core/engaged.ts";
 import { discardLockedFor } from "../families/angmar/lock.ts";
+import { heroLockedInDiscard, highestToughness, shadowCardsLocked } from "../families/nightmare/pick.ts";
 import { captiveIds } from "../families/captives/values.ts";
 import type { Instruction, PickSpec } from "../../catalog/boundary.ts";
 
@@ -294,8 +295,8 @@ export function matchesPick(state: ScenarioState, id: string, spec: PickSpec, at
   // in the resource phase (families/misc/pick.ts).
   if (!miscPickMatches(state, id, spec, at, ctx)) return false;
   if (spec.minAttack != null && modifiedStat(state, instance, "attack", ctx.cards) < spec.minAttack) return false;
-  // The nightmare family's filters: a Willpower at most this, below 0 counting as 0 (900102:A:1).
-  if (spec.maxWillpower != null && Math.max(0, modifiedStat(state, instance, "willpower", ctx.cards)) > spec.maxWillpower) return false;
+  // The nightmare family's filters: a Willpower at most this, below 0 counting as 0 (900102:A:1), or at least this (903406:A:1).
+  if ((spec.maxWillpower != null && Math.max(0, modifiedStat(state, instance, "willpower", ctx.cards)) > spec.maxWillpower) || (spec.minWillpower != null && modifiedStat(state, instance, "willpower", ctx.cards) < spec.minWillpower)) return false;
   // A copy of it in its controller's discard pile (900309:A:2), or a card of its title in its owner's discard pile, itself counting when it lies there (09066:A:2, 09061:A:2, 09065:A:3).
   if (spec.copyInDiscard && !titleInDiscard(state, instance, spec.copyInDiscard === "owner", ctx)) return false;
   // The breaking family's filter: fewer printed hit points than the attacking enemy (families/breaking/attack.ts).
@@ -330,7 +331,7 @@ export function matchesPick(state: ScenarioState, id: string, spec: PickSpec, at
   }
   if (spec.intoPlay && (uniqueBlocked(state, printed, ctx.cards) || playBlocked(state, id, asking, ctx, true))) return false;
   if (spec.costIsX && at.x != null && printed.cost !== at.x) return false;
-  if (spec.maxCost != null && (printed.cost == null || printed.cost > maxCostOf(state, spec.maxCost, at.sourceId, ctx))) return false;
+  if (spec.maxCost != null && ((printed.cost == null && spec.costlessIsZero !== true) || (printed.cost ?? 0) > maxCostOf(state, spec.maxCost, at.sourceId, ctx))) return false;
   if (spec.minCost != null && (printed.cost == null || printed.cost < spec.minCost)) return false;
   if (spec.oddCost && (printed.cost == null || printed.cost % 2 !== 1)) return false;
   if (spec.cost != null && (from === "play" || printed.cost !== spec.cost)) return false;
@@ -439,7 +440,7 @@ function candidatesOf(
     if (spec.attachedTo && spec.controlled && instance.controller == null) return false;
     // Only an attachment a player may discard is offered for one (141071:A:2): a Permanent card on a hero is not.
     if (spec.type === "attachment" && !counting && printedOf(ctx.cards, instance.code).keywords.permanent && (state.cards[instance.host ?? ""]?.zone === "heroes" || state.cards[instance.host ?? ""]?.captive === true)) return false;
-    if (playerEffect && !playerCardEffectCanChoose(printedOf(ctx.cards, instance.code), state, id, sourcePrinted(state, ctx.cards, sourceId))) return false;
+    if ((playerEffect && !playerCardEffectCanChoose(printedOf(ctx.cards, instance.code), state, id, sourcePrinted(state, ctx.cards, sourceId))) || heroLockedInDiscard(state, id, ctx) || (playerEffect && spec.hasShadow && shadowCardsLocked(state))) return false;
     // "Immune to non-Master card effects": a card without that Trait cannot choose or affect it (families/misc/guards.ts).
     if (!counting && immuneToSource(state, id, sourceId, ctx)) return false;
     return matchesPick(state, id, spec, at, ctx);
@@ -466,6 +467,7 @@ function candidatesOf(
   if (spec.highestWillpower) return tiedExtreme(found, (id) => (state.cards[id] ? modifiedStat(state, state.cards[id], "willpower", ctx.cards) : 0), "highest");
   // "The enemy in the staging area with the highest engagement cost" (50926:A:2).
   if (spec.highestEngagementCost) return tiedExtreme(found, (id) => (state.cards[id] ? modifiedStat(state, state.cards[id], "engagementCost", ctx.cards) : 0), "highest");
+  if (spec.highestToughness) return highestToughness(state, found, ctx);
   // "The lowest engagement cost enemy in the staging area" (51151:A:2).
   if (spec.lowestEngagementCost) return tiedExtreme(found, (id) => (state.cards[id] ? modifiedStat(state, state.cards[id], "engagementCost", ctx.cards) : 0), "lowest");
   // "The engaged Ship enemy with the highest Attack" (families/sea/ramming.ts).

@@ -1,15 +1,6 @@
 import { triggerIntents, triggerReason } from "../player/actions.ts";
-import {
-  archeryRecipients,
-  attackDeclared,
-  canAttack,
-  canDefend,
-  characters,
-  declarableEnemies,
-  defenderIds,
-  hasLegalAttack,
-  undefendedTargets,
-} from "../combat/combat.ts";
+import { attackDeclared, canAttack, canDefend, characters, declarableEnemies, defenderIds, hasLegalAttack, undefendedTargets } from "../combat/combat.ts";
+import { archeryRecipients } from "../combat/archery.ts";
 import { optionIntents, optionReason } from "../windows/choices.ts";
 import { mulliganTriggers } from "../families/deck/play.ts";
 import { hideCommitReason, hideCommitters } from "../quest/hide.ts";
@@ -30,6 +21,7 @@ import { travelsOverActive } from "../families/grapple/travel.ts";
 import { exploring } from "../families/island/map.ts";
 import { islandMayTravel, islandReach } from "../families/island/travel.ts";
 import { freeSlot, mustTravel } from "../families/south/locations.ts";
+import { focusReason } from "../families/nightmare/heirs.ts";
 import { viewOf } from "../families/breaking/areas.ts";
 import { commitLimitReason } from "../families/play/commit-limit.ts";
 import { commitBarredByEmptyHand } from "../families/ring-maker/player-bars.ts";
@@ -394,7 +386,7 @@ function attackReason(
     if (seen.has(attackerId)) return "That character cannot attack twice";
     seen.add(attackerId);
     if (!canAttack(state, state.activeSeat, attackerId, intent.enemyId, ctx.cards)) {
-      const barred = familyAttackReason(state, intent.enemyId, printedOf(ctx.cards, state.cards[attackerId]?.code ?? ""), printedOf(ctx.cards, enemy.code), attackerId);
+      const barred = familyAttackReason(state, intent.enemyId, printedOf(ctx.cards, state.cards[attackerId]?.code ?? ""), printedOf(ctx.cards, enemy.code), attackerId, ctx.cards);
       if (barred) return barred;
       if (enemy.controller !== state.activeSeat) return "Ranged is required to attack an enemy engaged with another seat";
       return "That attack is illegal";
@@ -419,5 +411,6 @@ function distributeReason(
     sum += assignment.amount;
   }
   if (sum !== state.window.total) return "Those amounts must sum to the total";
-  return null;
+  // Ithilien Overlook (902005:A:2): the damage stays on one character until it is destroyed.
+  return focusReason(state, intent.assignments, ctx.cards);
 }

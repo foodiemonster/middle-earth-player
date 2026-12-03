@@ -5,14 +5,16 @@ const no = (): boolean => false;
 
 export const familyOnlyHandlers = {
   noneDiscarded: no, lastPlayer: no, logged: no, treasuresLogged: no, beldisBox: no, cavesDeck: no, pileHas: no, facedownUnder: no, questDeck: no, soleAttacker: no, captives: no, discardedHasShadowOrTentacle: no, firstLetterMatches: no,
-  attackedThisPhase: no, optionTaken: no, namedFlag: no, discoverUnavailable: no, investigateIgnored: no, investigationTop: no, encounterPlacedOnStage: no, playerUnengaged: no, hasWizardry: no, questProgressNoted: no, committedThisRound: no, guardianCanChange: no, onDial: no, canAttachToDial: no, embassy: no, lastFortitudeFailed: no, lastEscapeFailed: no, lastEscapePassed: no, lastLocateFailed: no, lastLocatePassed: no, hasPass: no, playerWithoutReady: no, drew: no, thenResolves: no, engagedWithLastPlayer: no, firstTreachery: no, firstEnemy: no, underworldReleased: no, deckEmpty: no, lastFortitudePassed: no, captured: no, fortitudeFailed: no, hostControlledByActor: no, currentQuest: no, currentQuestProgress: no, questLeads: no, hitPointsLeft: no, timeOfDay: no, safeActive: no, allAtStage: no, setAsideHas: no, exploredPending: no, night: no, encounterDeckEmpty: no, encounterCanReveal: no, bagginsTravel: no, riddle: no,
+  eventsPlayedThisRound: no, sideQuestDefeated: no, attackedThisPhase: no, optionTaken: no, namedFlag: no, discoverUnavailable: no, investigateIgnored: no, investigationTop: no, encounterPlacedOnStage: no, playerUnengaged: no, hasWizardry: no, questProgressNoted: no, committedThisRound: no, guardianCanChange: no, onDial: no, canAttachToDial: no, embassy: no, lastFortitudeFailed: no, lastEscapeFailed: no, lastEscapePassed: no, lastLocateFailed: no, lastLocatePassed: no, hasPass: no, playerWithoutReady: no, drew: no, thenResolves: no, engagedWithLastPlayer: no, firstTreachery: no, firstEnemy: no, underworldReleased: no, deckEmpty: no, lastFortitudePassed: no, captured: no, fortitudeFailed: no, hostControlledByActor: no, currentQuest: no, currentQuestProgress: no, questLeads: no, hitPointsLeft: no, timeOfDay: no, safeActive: no, allAtStage: no, setAsideHas: no, exploredPending: no, night: no, encounterDeckEmpty: no, encounterCanReveal: no, bagginsTravel: no, riddle: no,
   burgleSucceeded: no, burgleFailed: no, burgling: no, burgleCanDiscard: no, shadowBurgle: no, bagginsAtLeast: no, encounterTop: no,
   // The captured family answers versusVictoryTrait (families/captured/values.ts); holderExhausted is a stat condition, read where the stat is (core/modified-stat.ts).
-  versusVictoryTrait: no, holderExhausted: no,
+  versusVictoryTrait: no, holderExhausted: no, holderEngaged: no, codeExhausted: no,
   // The armies family's hook answers these.
   stagesComplete: no, stageIsCurrent: no, stageNoProgress: no,
   // The haradrim family's hook answers these.
   stageInPlayWholeRound: no, locationExploredThisRound: no, raisedThreatThisRound: no, temperature: no, threatAboveWillpower: no, everySeatHasAlly: no, orcsStage: no,
   // The mordor family's hook answers these (families/mordor/outnumber.ts, guard.ts).
   controlsOutnumberStaging: no, engagedByCostWithEach: no, circuit: no,
+  // The poison family's hook answers canPoisonAllHeroes, the nightmare family's playedAllyThisPhase.
+  canPoisonAllHeroes: no, playedAllyThisPhase: no,
 } satisfies Partial<ConditionHandlers>;

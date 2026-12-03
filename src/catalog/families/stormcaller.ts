@@ -28,6 +28,9 @@ const VERBS = [
   // On a quest stage: defeating it when the Stormcaller is at this stage number means the players have caught up to the Stormcaller and win the game (12013:B:3, 12014:B:3, 12015:B:3). The
   // stage's definition carries the number (ScenarioDefinition.stages), as `look` does; nothing runs when the record is resolved.
   z.strictObject({ verb: z.literal("CatchUpWins"), stage: z.number().int().positive(), ...when }),
+  // "Place 1 progress on the Stormcaller's quest stage" (904908:A:2, Nightmare): `amount` progress goes on the Stormcaller's current stage, which advances when it is full. With `perShipInArea` the amount is placed once for each Ship
+  // enemy in the Stormcaller's area (the Stormcaller itself and a card that is considered to be in the area included): "For each Ship enemy in the Stormcaller's area, place 1 progress on the Stormcaller's quest stage" (904908:A:1).
+  z.strictObject({ verb: z.literal("PlaceProgressOnStormcaller"), amount: positiveAmountSchema, perShipInArea: z.literal(true).optional(), ...when }),
 ] as const;
 
 const TRIGGERS = [
@@ -49,6 +52,9 @@ const FLAGS = [
   // On a card in the Stormcaller's area: it contributes its Threat to the progress the Stormcaller places on its quest stage each round ("While Sahír's Escort is in the Stormcaller's area",
   // 12020:A:3). A number: more than 0 holds.
   "stormcallerThreat",
+  // On a card: it is considered to be in the Stormcaller's area, wherever it stands ("Tide-runner is considered to be in the Stormcaller's area and the staging area", 904903:A:2). The cards the Stormcaller's area holds are counted
+  // with it (PlaceProgressOnStormcaller `perShipInArea`).
+  "inStormcallerAreaToo",
 ] as const;
 
 export const manifest = { name: "stormcaller", verbs: VERBS, triggers: TRIGGERS, flags: FLAGS } as const satisfies CatalogFamily;

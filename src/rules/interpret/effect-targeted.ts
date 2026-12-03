@@ -25,7 +25,8 @@ import { printedOf } from "../core/printed.ts";
 import { hasKeyword, modifiedStat } from "../core/keywords.ts";
 import { attachBlocked, restrictedAttachments } from "./restrictions.ts";
 import type { Frame, QueueItem, ScenarioState } from "../core/state.ts";
-import { distinctChoices, livingSeats, updateCard } from "../core/state.ts";
+import { distinctChoices, flagged, livingSeats, updateCard } from "../core/state.ts";
+import { shuffleIds } from "../core/seed.ts";
 import { seatFor, shuffleEncounterDeck, shuffleIntoEncounterDeck } from "./verbs.ts";
 import { patchTop, topFrame } from "../windows/windows.ts";
 import { queueEvent } from "../windows/queue.ts";
@@ -48,7 +49,9 @@ function candidates(state: ScenarioState, item: QueueItem, sourceId: string | nu
       // area by an AfterAttack that is still to run. A card a Shadow effect adds to the staging area lies in the shadow zone (Thunderstruck, 11177:A:5), and a Scour card resolves from the discard pile
       // (rm.scour, 08131:A:2): their text names the area.
       const selfZone = sourceId ? state.cards[sourceId]?.zone : undefined;
-      if (target.kind === "self") return sourceId && selfZone != null && (inPlay(selfZone) || selfZone === "shadow" || (selfZone === "encounterDiscard" && scourEffects(state, sourceId, ctx).length > 0)) ? [sourceId] : [];
+      // A card in the victory display that hears a Forced effect from there (`fromVictory`, 903403:A:2: "While ~ is in the victory display, it gains: ...return ~ to the staging area") comes back from it.
+      const fromVictory = selfZone === "victory" && sourceId != null && ctx.effects.some((effect) => effect.fromVictory === true && effect.cardCode === state.cards[sourceId]?.code);
+      if (target.kind === "self") return sourceId && selfZone != null && (inPlay(selfZone) || selfZone === "shadow" || fromVictory || (selfZone === "encounterDiscard" && scourEffects(state, sourceId, ctx).length > 0)) ? [sourceId] : [];
       if (target.kind === "host") return [hostOf(state, sourceId)].filter((id): id is string => id != null);
       if (target.kind === "activeLocation") {
         // The acting seat's own active location once stages are separate.
@@ -89,7 +92,7 @@ function candidates(state: ScenarioState, item: QueueItem, sourceId: string | nu
         return instruction.to.control === "mostAttachments" ? hosts.filter((id) => (state.cards[id]?.attachments.length ?? 0) === most) : hosts;
       }
       // A Ship objective: the Limit-1 check of a hero or enemy host does not apply (a ship may carry more than one Taking on Water).
-      if (instruction.to.kind === "ship") return instruction.to.defender ? defendingShip(state, ctx) : controlledShips(state, ctx);
+      if (instruction.to.kind === "ship") return instruction.to.defender ? defendingShip(state, ctx) : instruction.to.committed ? controlledShips(state, ctx).filter((id) => (state.sea?.committed ?? []).includes(id)) : controlledShips(state, ctx);
       // An attackingEnemy host is attached inline by the wilderland family (18018:A:2), never offered here.
       if (instruction.to.kind !== "enemy") return [];
       const trait = instruction.to.trait;
@@ -146,6 +149,7 @@ function picksOne(instruction: Instruction): boolean {
 export function targeted(state: ScenarioState, item: QueueItem, frame: Frame, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
   const found = candidates(state, item, frame.cardId, ctx);
   let ids = found;
+  let seeded = state;
   if (item.chosen) {
     ids = [item.chosen];
   } else if (item.instruction.verb === "ShuffleOutOfPlayIntoEncounterDeck") {
@@ -156,13 +160,18 @@ export function targeted(state: ScenarioState, item: QueueItem, frame: Frame, ct
     // "The opposing team searches" (docs/scenarios/standalone-scenarios/the-wizards-quest.md, The Wizard's Quest, reading 3): nobody is asked; the card that gives the players the greatest challenge is found. `each` takes every card, as it does without a choice.
     const taken = item.instruction.verb === "SearchMove" && item.instruction.each === true ? found : [greatestChallenge(state, found, ctx)].filter((id): id is string => id != null);
     ids = taken;
+  } else if (item.instruction.verb === "SearchMove" && frame.frame === "setup" && found.length > 1 && flagged(state, "table", "setupSearchRandom")) {
+    // "When choosing a Dol Amroth objective to put into play during setup, players must choose randomly" (905301:A:2): nobody is asked, the game's seed picks among the cards found.
+    const drawn = shuffleIds(found, state.seed, state.seedCursor);
+    ids = drawn.ids.slice(0, 1);
+    seeded = { ...state, seedCursor: drawn.cursor };
   } else if (picksOne(item.instruction)) {
     const distinct = distinctChoices(state, found);
     const chooser = item.instruction.verb === "ShuffleIntoDeck" && item.instruction.who === "firstPlayer" ? state.firstPlayer : attachHostChooser(state, item.instruction, attachSeat(state, item.instruction, item.seat, frame.cardId) ?? item.seat);
     if (distinct.length > 1) return askTarget(state, { ...item, seat: chooser }, distinct);
     ids = found.slice(0, 1);
   }
-  const applied = applyTargeted(state, item, ids, frame.cardId, ctx, steps);
+  const applied = applyTargeted(seeded, item, ids, frame.cardId, ctx, steps);
   // A search of the encounter deck looks at its cards (901506:A:1, families/encounter/looked.ts).
   const searched = (item.instruction.verb === "SearchMove" || item.instruction.verb === "SearchReveal") && state.encounterDeck.length > 0;
   return searched ? announceLooked(applied, ctx, item.seat) : applied;
@@ -206,6 +215,11 @@ function applyTargeted(
           next = moveEncounter(next, id, "engaged", (instruction.engagedSeat === "picked" ? lastPickedSeat(next) : null) ?? item.seat, ctx, steps);
           continue;
         }
+        // Into the encounter discard pile, faceup (903919:A:3).
+        if (instruction.to === "encounterDiscard") {
+          next = updateCard(moveCard(next, id, { zone: "encounterDiscard" }), id, { face: "up" });
+          continue;
+        }
         // Into the Stormcaller's area (dcce.stormcallers-area).
         if (instruction.to === "stormcallerArea") {
           next = updateCard(moveCard(next, id, { zone: "stormcallerArea" }), id, { face: "up" });
@@ -228,7 +242,7 @@ function applyTargeted(
       return (instruction.different || instruction.remember || instruction.require) && data?.kind === "effect" ? patchTop(next, { data: { ...data, picked: [...(data.picked ?? []), ...moved] } }) : next;
     }
     case "SearchReveal":
-      return first ? startReveal(state, seatFor(state, instruction.who, item.seat), ctx, steps, first, undefined, instruction.to === "engaged", state.cards[first]?.zone === "encounterDiscard") : state;
+      return first ? startReveal(state, seatFor(state, instruction.who, item.seat), ctx, steps, first, undefined, instruction.to === "engaged", state.cards[first]?.zone === "encounterDiscard" || state.cards[first]?.zone === "victory") : state;
     case "ShuffleIntoDeck":
       // Every copy goes into the deck, which is shuffled once.
       if (instruction.each === true) return ids.length > 0 ? shuffleEncounterDeck(ids.reduce((next, id) => (next.cards[id] ? updateCard(moveCard(next, id, { zone: "encounterDeck" }), id, { face: "down" }) : next), state)) : state;

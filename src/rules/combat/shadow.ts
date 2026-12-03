@@ -6,8 +6,9 @@ import { verbsRunningInFrame, type Effect, type Instruction } from "../../catalo
 import { pushEffectFrame } from "../interpret/effect-frames.ts";
 import { holdsNow } from "../interpret/verbs.ts";
 import { shadowBlankOf } from "../interpret/conditions.ts";
+import { blankShadowsOf } from "../interpret/condition-kinds/event.ts";
 import type { EngineStep } from "../core/intents.ts";
-import { gameReads } from "../core/game-reads.ts";
+import { gameReads, gameReadsOnTrigger } from "../core/game-reads.ts";
 import { queueEvent } from "../windows/queue.ts";
 import { runInstruction, type ReduceContext } from "../interpret/interpret.ts";
 import { defenseAsDefender, modifiedStat } from "../core/keywords.ts";
@@ -33,7 +34,8 @@ import { announceShadowsResolved } from "../families/angmar/reanimate/shadows.ts
 import { announceShadowWizardry } from "../families/wizardry/shadow.ts";
 import { announceDestroyed, charactersDestroyed, destroyedByAttack, readsX } from "../families/burden/attack.ts";
 import { printedOf } from "../core/printed.ts";
-import { attackHere, attackKey, countsEachAttack, locationDamage } from "../families/south/watcher.ts";
+import { attackHere, attackKey, countsEachAttack, locationDamage, tallyOnEffect } from "../families/south/watcher.ts";
+import { redirectedStrike } from "../families/aflame/redirect.ts";
 import { pillageAfter } from "../families/sea/pillage.ts";
 import { aimAgain } from "../families/pelargir/siege.ts";
 import { undefendedTargets } from "./combat.ts";
@@ -235,6 +237,9 @@ export function resolveAttack(state: ScenarioState, ctx: ReduceContext, steps: E
   // Several defenders (rr.multiple-defenders), or the attack turned on another enemy (06062): the defense family deals the damage.
   const special = specialStrike(next, ctx, steps);
   if (special) return special.wait || special.state.lost ? special.state : afterDamage(special.state, ctx, steps);
+  // A shadow effect sent the damage to a card in play instead of the character (families/aflame/redirect.ts).
+  const redirected = attack.damageTo != null ? redirectedStrike(next, attack, ctx, steps) : null;
+  if (redirected) return redirected.lost ? redirected : afterDamage(noteAttackDamage(next, redirected, ctx, steps), ctx, steps);
   // A defender that left play before damage leaves the attack undefended (rr.step-6-4-3).
   const gone = attack.defenderId != null && !attack.undefended && !inPlay(next.cards[attack.defenderId]?.zone ?? "removed");
   if (gone) next = { ...next, pendingAttack: { ...attack, undefended: true } };
@@ -313,12 +318,14 @@ function noteImmediate(state: ScenarioState, enemyId: string): NonNullable<Scena
 
 // Ends the attack: endOfAttack modifiers expire, the enemy's attack is used up, and instructions a
 // shadow effect left for after the attack run in a frame of their own.
-export function finishAttack(state: ScenarioState, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
-  const attack = state.pendingAttack;
-  if (!attack) return state;
+export function finishAttack(entered: ScenarioState, ctx: ReduceContext, steps: EngineStep[]): ScenarioState {
+  const attack = entered.pendingAttack;
+  if (!attack) return entered;
   // The Responses to the damage just dealt, and what the end of the attack says about its defenders, come first (defense family).
-  const held = holdAttackEnd(state, ctx, steps);
+  const held = holdAttackEnd(entered, ctx, steps);
   if (held) return held;
+  // The effect that made this attack counts the characters it destroyed (AttackFromStaging `tallyDestroyed`, 903507:A:1).
+  const state = attack.tally ? tallyOnEffect(entered, attack, destroyedByAttack(entered, attack, ctx).length) : entered;
   // The characters this attack destroyed are the X of the effect it leaves for its end ("If this attack destroys a character").
   // Cave-troll's excess damage (excessToDamage) is one more instruction for the attack's end.
   const troll = excessDamageAfter(state, attack, ctx);
@@ -331,7 +338,11 @@ export function finishAttack(state: ScenarioState, ctx: ReduceContext, steps: En
   // (faq.enemy-attacks-outside-combat).
   // The events it announces answer after the shadow card is gone, so they carry whether it had no effect (18022:A:1).
   const blank = shadowBlankOf(done, attack.enemyId, ctx);
-  const cleared = attack.immediate && done.phase !== "Combat" ? discardShadowOf(done, attack.enemyId) : done;
+  // The event's amount is the effect's X: a Forced effect that resolves once for each blank shadow card repeats X times (906803:A:1).
+  const blankCount = blank && gameReadsOnTrigger(done, ctx, "attackResolved", '"verb":"Repeat"') ? blankShadowsOf(done, attack.enemyId, ctx) : 0;
+  const own = attack.heldShadows != null && attack.heldShadows.length > 0;
+  const given = own ? discardShadowOf(done, attack.enemyId) : done;
+  const cleared = own ? updateCard(given, attack.enemyId, { shadowId: attack.heldShadows?.[0], extraShadowIds: attack.heldShadows?.slice(1) }) : attack.immediate && done.phase !== "Combat" ? discardShadowOf(done, attack.enemyId) : done;
   // "After an attack in which ~ defends resolves", "After a non-unique enemy attacks you": the attack is over.
   const defender = attack.defenderId && !attack.undefended ? { other: attack.defenderId } : {};
   // The characters this attack destroyed, read once and only by what asks (the event below, an effect that reanimates or acts for the destroyed one).
@@ -339,7 +350,7 @@ export function finishAttack(state: ScenarioState, ctx: ReduceContext, steps: En
   const destroyedNow = (): string[] => (byAttack ??= destroyedByAttack(state, attack, ctx));
   // Only a game with a record that asks whether the attack destroyed a character carries it on the event.
   const readsAttackDestroyed = gameReads(done, ctx, '"kind":"attackDestroyed"') && destroyedNow().length > 0;
-  const announced = queueEvent(announceHurt(announceDestroyed(cleared, attack, ctx), attack), { trigger: "attackResolved", seat: attack.seat, cardId: attack.enemyId, ...defender, ...(blank ? { shadowBlank: true as const } : {}), ...(readsAttackDestroyed ? { attackDestroyed: true as const } : {}) });
+  const announced = queueEvent(announceHurt(announceDestroyed(cleared, attack, ctx), attack), { trigger: "attackResolved", seat: attack.seat, cardId: attack.enemyId, ...defender, ...(blank ? { shadowBlank: true as const } : {}), ...(blankCount > 0 ? { amount: blankCount } : {}), ...(readsAttackDestroyed ? { attackDestroyed: true as const } : {}) });
   // An immediate attack leaves resolvedAttacks alone (it does not use up the enemy's attack). A game with a card that asks whether an enemy attacked this phase notes it for the phase it was made in (attackedThisPhase); every other game's state stays as it was.
   const noted = attack.immediate && gameReads(done, ctx, '"kind":"attackedThisPhase"') ? { immediateAttacks: noteImmediate(done, attack.enemyId) } : {};
   const ended: ScenarioState = { ...announced, pendingAttack: null, window: null, resolvedAttacks, ...noted };

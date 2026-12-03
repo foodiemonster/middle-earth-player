@@ -18,12 +18,16 @@ export function familyAmount(expr: Obj): Made | null {
   if (expr.stagingEnemyThreat === true) return { text: "the total Threat of each enemy in the staging area as the table shows it (no location; an enemy in the staging area counts even when it adds no Threat there, the Champion considered engaged included)", read: ["stagingEnemyThreat"] };
   if (expr.excess === true) return { text: "the damage the attack in progress sent on past its defender", read: ["excess"] };
   if (expr.grappled === true) return { text: "the number of enemies grappled with locations in the staging area", read: ["grappled"] };
+  if (expr.ungrappled === true) return { text: "the number of locations in play (in the staging area or active) with no enemy grappled with them", read: ["ungrappled"] };
+  if (expr.islandLeftCount === true) return { text: "the number of locations to the left of the active location, in its row on the Island Map (the active location not counted)", read: ["islandLeftCount"] };
   if (expr.islandLeft === true) return { text: "the total Threat of the locations to the left of the active location, in its row on the Island Map", read: ["islandLeft"] };
   if (expr.stormcallerStage === true) return { text: "the stage number of the Stormcaller's current quest stage (0 with no Stormcaller's area)", read: ["stormcallerStage"] };
   if (expr.stagedAlliesCost === true) return { text: "the total printed cost of the allies in the staging area (a card with no printed cost counts 0)", read: ["stagedAlliesCost"] };
   if (typeof expr.recorded === "string") return { text: `the count the earlier Resolution recorded in the Campaign Log's notes as "${expr.recorded}" (0 when none is recorded or the game has no log)`, read: ["recorded"] };
+  if (expr.poisonInPlay === true) return { text: "the number of poison in play: under every character of every player, in every staging area", read: ["poisonInPlay"] };
   if (typeof expr.poison === "string") return { text: `the number of poison on ${cardRef(expr.poison)}`, read: ["poison"] };
-  if (typeof expr.hidden === "string") return { text: expr.hidden === "own" ? "the number of hidden cards in the acting player's play area" : "the total number of hidden cards in every player's play area", read: ["hidden"] };
+  if (typeof expr.hidden === "string") return { text: expr.hidden === "own" ? "the number of hidden cards in the acting player's play area" : expr.hidden === "max" ? "the most hidden cards in any one player's play area" : "the total number of hidden cards in every player's play area", read: ["hidden"] };
+  if (typeof expr.mire === "string") return { text: `the Mire X of ${cardRef(expr.mire)} (0 for a card with no Mire keyword or none to name)`, read: ["mire"] };
   if (expr.temperature === "value") return { text: "the temperature of the heat tracker (0 while none is set)", read: ["temperature"] };
   if (expr.temperature === "tens") return { text: "the tens digit of the temperature of the heat tracker (0 while none is set)", read: ["temperature"] };
   if (expr.willpowerGap === true) return { text: "while this enemy attacks a defending character with less Willpower than its own Threat: its Threat less that Willpower (otherwise 0; an undefended attack has no defending character)", read: ["willpowerGap"] };
@@ -31,6 +35,7 @@ export function familyAmount(expr: Obj): Made | null {
     const held = expr.heldPrinted as { stat?: unknown; ownedByActor?: unknown };
     return { text: `the printed ${held.stat === "cost" ? "cost" : "Willpower"} of the captive this card holds${held.ownedByActor === true ? " that the acting player owns" : ""} (0 when it holds none)`, read: ["heldPrinted"] };
   }
+  if (typeof expr.prowl === "string") return { text: `the Prowl value of ${cardRef(expr.prowl)}, the number its own Prowl record discards (0 when it has no Prowl)`, read: ["prowl"] };
   if (expr.part === true) return { text: "the part number of the campaign card of the scenario being played: its place in its campaign, counting from 1", read: ["part"] };
   return null;
 }
@@ -43,7 +48,9 @@ export const FAMILY_AMOUNT_SAMPLES: readonly Obj[] = [
   { excessOf: "subject" },
   { excess: true },
   { grappled: true },
+  { ungrappled: true },
   { islandLeft: true },
+  { islandLeftCount: true },
   { stormcallerStage: true },
   { stagedAlliesCost: true },
   { recorded: "corsairFleet" },
@@ -54,6 +61,10 @@ export const FAMILY_AMOUNT_SAMPLES: readonly Obj[] = [
   { heldPrinted: { stat: "willpower" } },
   { heldPrinted: { stat: "cost", ownedByActor: true } },
   { poison: "picked" },
+  { poisonInPlay: true },
+  { mire: "activeLocation" },
   { hidden: "own" },
   { hidden: "all" },
+  { hidden: "max" },
+  { prowl: "attacker" },
 ];

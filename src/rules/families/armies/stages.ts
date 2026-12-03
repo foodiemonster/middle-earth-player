@@ -91,3 +91,8 @@ export function askCurrentStage(state: ScenarioState, steps: EngineStep[]): Scen
   const choose: Instruction = { verb: "Choose", who: "firstPlayer", options: stages.map((id) => ({ id, instructions: [{ verb: "SetCurrentStage" as const, card: id }] })) };
   return pushEffectFrame(marked, { frame: "forced", sourceId: first, actor: marked.firstPlayer, peril: false, effectId: ARMIES_STAGE_FRAME, instructions: [choose], cancel: null, blockCancel: null, cause: ruleCause("hob.current-quest-stage") }, steps);
 }
+
+/** The Defense the flag `defensePerBareStage` gives an enemy: the amount held for each quest stage in play with no progress, read now (906006:A:2). */
+export function perBareStage(state: ScenarioState, per: number): number {
+  return per === 0 ? 0 : per * stagesInPlay(state).filter((id) => stageHasNoProgress(state, id)).length;
+}

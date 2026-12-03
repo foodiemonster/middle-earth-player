@@ -4,7 +4,8 @@
 import { Circle, Group, Image, Line, RoundedRect, Text, type SkFont, type SkImage, vec } from "@shopify/react-native-skia";
 
 import { cardCorner } from "../../ui/card-corner.ts";
-import { chipText, moreText, MUST_COMMIT_WORD, type CardEffects, type CombatNumber } from "../cards/card-effects.ts";
+import { chipText, moreText, type CardEffects, type CombatNumber } from "../cards/card-effects.ts";
+import { MUST_COMMIT_WORD } from "../cards/flags/card-flags.ts";
 import { DETERMINED_WORD } from "../words/scenarios/angmar/wastes-table.ts";
 import { BLANK_WORD } from "../words/card-bars.ts";
 import { CHAMPION_WORD } from "../words/scenarios/haradrim/umbar-table.ts";
@@ -136,14 +137,15 @@ export function PlaceMarkView({ rect, mark, t, s }: { rect: Rect; mark: PlaceMar
   const cell = 4 * s;
   const gap = 1 * s;
   const pad = 2 * s;
-  const width = COLS * cell + (COLS - 1) * gap + 2 * pad;
+  const cols = mark.cols ?? COLS;
+  const width = cols * cell + (cols - 1) * gap + 2 * pad;
   const height = ROWS * cell + (ROWS - 1) * gap + 2 * pad;
   const left = x + (w - width) / 2;
   const top = y + 3 * s;
   return (
     <Group>
       <RoundedRect x={left} y={top} width={width} height={height} r={3 * s} color={t.night} />
-      {glyphCells(mark).flatMap((cells, row) =>
+      {glyphCells(mark, mark.cols).flatMap((cells, row) =>
         cells.map((lit, col) => {
           const at = { x: left + pad + col * (cell + gap), y: top + pad + row * (cell + gap) };
           const marker = mark.from != null && mark.from.row === row && mark.from.col === col;
