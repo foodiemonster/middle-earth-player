@@ -27,7 +27,6 @@ import { launchChromium } from "../browser/chromium.ts";
 import { launchWebkit } from "../browser/webkit.ts";
 import { duration, runScript, type Log } from "../log.ts";
 import { createSite, serveSite, type Overlay, type Site } from "../webapp/asset-server.ts";
-import { filesIn } from "../webapp/export-files.ts";
 import { runAll } from "../webapp/smoke-all.ts";
 import { parseSmokeArgs, WEBKIT_SKIPS } from "../webapp/smoke-args.ts";
 import { openerFor, type OpenContext } from "./webapp-smoke-contexts.ts";
@@ -35,21 +34,23 @@ import { keepProblems, withPageFacts } from "./webapp-smoke-why.ts";
 import { assert, isLargeFile, open, savedGeneration, Skipped, text, TIMEOUT } from "./webapp-smoke-kit.ts";
 import { expectedFailure, trackOffline, type OfflineTracker } from "./webapp-smoke-offline.ts";
 import { saveFailure } from "./webapp-smoke-artifacts.ts";
+import { cancelledByLeaving, expectedPageError, pageErrorLine, SETTLE_MS, type ErrorRecord, type FailureRecord } from "./webapp-smoke-errors.ts";
 import { bigFile } from "./webapp-smoke-big.ts";
 import { explainLargeFile, fetchBoth } from "./webapp-smoke-large.ts";
+import { diagnose } from "./webapp-smoke-diagnose.ts";
+import { clickFacts, waitForIdle } from "./webapp-smoke-click.ts";
+import { CHECK_LIMIT_MS, pageResponse, StuckCheck, stuckMessage, withDeadline } from "./webapp-smoke-deadline.ts";
+import { diagnosticWorker } from "../webapp/diagnostic-worker.ts";
 import { pictures, removePictures } from "./webapp-smoke-pictures.ts";
 import { androidNotice, backupTime, cannotRun, inAppBrowser, iosInstall } from "./webapp-smoke-browsers.ts";
 import { BACKUP_NAME, SAVE } from "../webapp/smoke-backup-name.ts";
-import { bundleWorker, configOf, hashOf, planFiles, workerSource } from "../webapp/worker-file.ts";
+import { update } from "./webapp-smoke-update.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const WEB_DIR = path.join(ROOT, "webapp", "build", "web");
-// The marker the update check adds to a page, so the new version can be told from the old one.
-const MARKER = "<!-- smoke: a changed shell file -->";
-const CHANGED_PAGE = "settings/index.html";
 
 type Local = { dir: string; site: Site; overlay: Overlay };
-type Run = { base: string; openContext: OpenContext; context: BrowserContext; page: Page; log: Log; local: Local | null; restored: boolean; failures: string[]; errors: string[]; offline: OfflineTracker };
+type Run = { base: string; openContext: OpenContext; context: BrowserContext; page: Page; log: Log; local: Local | null; restored: boolean; failures: FailureRecord[]; errors: string[]; pageErrors: ErrorRecord[]; offline: OfflineTracker };
 type Result = { name: string; verdict: "ok" | "FAIL" | "skipped"; detail?: string };
 
 // The checks this run leaves out, by name, with the reason (WEBKIT_SKIPS for WebKit).
@@ -58,6 +59,13 @@ let skips: ReadonlyMap<string, string> = new Map();
 let pageNow: () => Page | undefined = () => undefined;
 // Where a failed check's screenshot and text go (`--artifacts`), and the engine they are named for; null saves nothing.
 let artifacts: { dir: string; engine: string } | null = null;
+// The check that is running and when the run started, for the page errors' words (webapp-smoke-errors.ts).
+let runningCheck = "";
+// The step the running check says it is in (`at`), for the text of a check that did not end (webapp-smoke-deadline.ts), and whether one did: the run stops there.
+let runningStep = "";
+let stuck = false;
+const at = (step: string): void => void (runningStep = step);
+const RUN_STARTED = performance.now();
 
 async function keepFailure(name: string, detail: string): Promise<void> {
   if (artifacts) await saveFailure(artifacts.dir, artifacts.engine, name, detail, pageNow());
@@ -69,8 +77,14 @@ async function check(results: Result[], log: Log, name: string, run: () => Promi
     skip(results, log, name, why);
     return true;
   }
+  if (stuck) {
+    skip(results, log, name, "an earlier check did not end in time and the run stopped");
+    return false;
+  }
+  runningCheck = name;
+  runningStep = "";
   try {
-    const detail = await run();
+    const detail = await withDeadline(run(), CHECK_LIMIT_MS, async () => stuckMessage(name, runningStep, CHECK_LIMIT_MS / 1000, await pageResponse(pageNow())));
     results.push({ name, verdict: "ok", ...(detail ? { detail } : {}) });
     log.debug(`ok       ${name}${detail ? ` (${detail})` : ""}`);
     return true;
@@ -79,6 +93,7 @@ async function check(results: Result[], log: Log, name: string, run: () => Promi
       skip(results, log, name, error.message);
       return true;
     }
+    if (error instanceof StuckCheck) stuck = true;
     // The page is read, and its network recorded, before the network is put back: a goto that failed offline says so.
     const explained = await withPageFacts(error, pageNow());
     const detail = explained instanceof Error ? explained.message : String(explained);
@@ -182,9 +197,21 @@ async function largeFile(run: Run): Promise<string> {
   await context.setOffline(false);
   const size = await page.evaluate(async (file) => (await (await fetch(file)).arrayBuffer()).byteLength, url);
   assert(size > 0, `${url} came back empty`);
-  // The worker keeps the whole file after answering, in the background.
-  await page.waitForFunction(async ([name, file]) => (await (await caches.open(name as string)).match(file as string)) !== undefined, [FILES_CACHE, url], { timeout: 20_000 });
+  // The worker keeps the whole file after answering, in the background: it is kept when the cache hands back all of its bytes, not when the entry first shows (a request in between is answered from half a write).
+  await page.waitForFunction(
+    async ([name, file, bytes]) => {
+      try {
+        const hit = await (await caches.open(name as string)).match(file as string);
+        return hit !== undefined && (await hit.blob()).size === bytes;
+      } catch {
+        return false;
+      }
+    },
+    [FILES_CACHE, url, size],
+    { timeout: 20_000 },
+  );
   await context.setOffline(true);
+  const onLine = await page.evaluate(() => navigator.onLine);
   // Each fetch on its own, so a failure says which one the worker refused, and with what the page and its cache hold (webapp-smoke-large.ts).
   const fetched = await fetchBoth(page, url);
   const answered = {
@@ -196,7 +223,7 @@ async function largeFile(run: Run): Promise<string> {
     coep: fetched.whole.ok ? fetched.whole.coep : null,
   };
   const why = async (message: string): Promise<never> => {
-    throw new Error(`${message}\n  ${await explainLargeFile(page, url, FILES_CACHE, fetched)}`);
+    throw new Error(`${message}\n  navigator.onLine was ${onLine} when the first fetch began\n  ${await explainLargeFile(page, url, FILES_CACHE, fetched)}`);
   };
   if (!(answered.status === 200 && answered.size === size)) await why(`${url} offline answered ${answered.status} with ${answered.size} bytes, not ${size}`);
   if (!(answered.rangeStatus === 206 && answered.rangeSize === 10 && answered.range === `bytes 0-9/${size}`)) await why(`a range of ${url} answered ${answered.rangeStatus} ${answered.range} (${answered.rangeSize} bytes)`);
@@ -225,19 +252,32 @@ async function restoreSave(run: Run): Promise<string> {
 
 async function savedGame(run: Run): Promise<string> {
   const { page, context, base } = run;
+  at("going offline and opening the campaign path");
   await context.setOffline(true);
   await open(page, base, `/path/${SAVE}`, "campaign-path");
+  at("opening the table");
   await open(page, base, `/table/${SAVE}`, "table");
+  at("the table is open; waiting 4 s");
   await page.waitForTimeout(4000);
+  at("reading the touch rules");
   const touch = await page.evaluate(() => {
     const table = document.querySelector('[data-testid="table"]');
     return { table: table ? getComputedStyle(table).touchAction : null, callout: table ? getComputedStyle(table).getPropertyValue("-webkit-touch-callout") : null, page: getComputedStyle(document.documentElement).touchAction, bounce: getComputedStyle(document.body).overscrollBehaviorY };
   });
   assert(touch.table === "pan-x pan-y" && touch.page === "manipulation" && touch.bounce === "none", `the touch rules are ${JSON.stringify(touch)}, not pan-x pan-y on the table, manipulation on the page and no bounce`);
+  at("reading the dock");
   const before = await text(page, "dock");
   assert(/Player 1/.test(before), `the table did not open on Player 1's turn: "${before.slice(0, 80)}"`);
   // The stage card's opening line is read first; then the planning phase ends (the button arms, and the second tap sends Pass).
-  await page.getByText("Continue", { exact: true }).click({ timeout: 10_000 });
+  at("waiting for the table's frames to come promptly");
+  const idle = await waitForIdle(page);
+  run.log.debug(`the table ${idle.settled ? "settled" : "did not settle"} after ${idle.waited} ms (last frames ${idle.frames.join(", ")} ms)`);
+  at("clicking Continue");
+  // A click is several round trips to the page (visible, stable, scrolled into view, the hit target), so Playwright's own 30 s is kept for it once the page has settled.
+  await page.getByText("Continue", { exact: true }).click({ timeout: 30_000 }).catch(async (error: unknown) => {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n  ${await clickFacts(page, "Continue")}`);
+  });
+  at("waiting for the saved generation to settle");
   await page.waitForTimeout(1000);
   // The copies that follow the table opening are done when the generation stops moving; the move's own copy is the next one.
   let stored = await savedGeneration(page);
@@ -245,16 +285,21 @@ async function savedGame(run: Run): Promise<string> {
     stored = again;
     await page.waitForTimeout(800);
   }
+  at("the first Pass");
   await page.locator('[data-testid="table-pass"]').click();
   await page.waitForTimeout(600);
+  at("the second Pass");
   await page.locator('[data-testid="table-pass"]').click();
   await page.waitForFunction(() => /Player 2/.test(document.querySelector('[data-testid="dock"]')?.textContent ?? ""), null, { timeout: 15_000 });
   // The move is copied to storage a moment after it is accepted (docs/architecture.md, Persistence): the reload waits for that copy, not for a guess of its time. A copy that never
   // lands is the app's fault and says so; a reload before it would lose the move on any page.
+  at("waiting for the move's copy in storage");
   const landed = await savedGeneration(page, (generation) => generation > stored, 30_000);
   assert(landed > stored, `the move was not copied to storage in 30 s (generation ${landed}, was ${stored})`);
+  at("reloading the table");
   await page.reload();
   await page.waitForSelector('[data-testid="table"]', { timeout: TIMEOUT });
+  at("waiting for the dock after the reload");
   await page.waitForFunction(() => /Player \d/.test(document.querySelector('[data-testid="dock"]')?.textContent ?? ""), null, { timeout: 30_000 });
   const after = await text(page, "dock");
   assert(/Player 2/.test(after), `after a reload with the network off the table is on "${after.slice(0, 80)}", not Player 2's turn (the move was in storage as generation ${landed})`);
@@ -306,51 +351,30 @@ async function otherTab(run: Run): Promise<string> {
   return "the second page shows the other-tab screen, and opened the app when the first closed";
 }
 
-/** The worker's file for the export with `changes` laid over it: what a deploy of a changed build serves. */
-async function rebuiltWorker(local: Local, changes: Overlay): Promise<string> {
-  for (const [file, content] of changes) local.overlay.set(file, content);
-  const files = filesIn(local.dir).filter((file) => file.path !== WORKER_FILE && !local.overlay.has(file.path));
-  const all = [...files, ...[...local.overlay.keys()].filter((file) => file !== WORKER_FILE).map((file) => ({ path: file, size: local.site.read(file)?.length ?? 0 }))];
-  const pages = JSON.parse(new TextDecoder().decode(local.site.read("_expo/dynamic-routes.json") ?? new Uint8Array())) as string[];
-  const code = await bundleWorker();
-  const plan = planFiles(all, (file) => hashOf(local.site.read(file) ?? new Uint8Array()));
-  return workerSource(code, configOf(code, plan, pages));
-}
-
-async function update(run: Run): Promise<string> {
-  const { page, base, local } = run;
-  assert(local !== null, "no local site");
-  const before = await workerConfig(base);
-  const original = new TextDecoder().decode(local.site.read(CHANGED_PAGE) ?? new Uint8Array());
-  assert(original !== "", `${CHANGED_PAGE} is not in the export`);
-  local.overlay.set(WORKER_FILE, await rebuiltWorker(local, new Map([[CHANGED_PAGE, `${original}${MARKER}`]])));
-  const after = await workerConfig(base);
-  assert(after.version !== before.version, "a changed shell file did not change the worker's version");
-  await page.waitForSelector('[data-testid="campaign-list"]', { timeout: TIMEOUT });
-  // The page asks for a newer worker when it comes to the front and every hour; here it is asked at once.
-  await page.evaluate(() => navigator.serviceWorker.getRegistration().then((registration) => registration?.update()));
-  await page.waitForSelector('[data-testid="update-ribbon"]', { timeout: 30_000 });
-  const title = await text(page, "update-ribbon-title");
-  assert(title === "A new version is ready", `the ribbon says "${title}"`);
-  assert((await page.locator('[data-testid="update-ribbon-reload"]').count()) === 1, "the ribbon has no Reload");
-  assert((await cacheSizes(page))[after.shellCache] === after.shell.length, "the new worker did not keep its shell while it waited");
-  assert((await cacheSizes(page))[before.shellCache] === before.shell.length, "the running version lost its shell while the new worker waited");
-  run.log.debug("the ribbon is up");
-  await page.locator('[data-testid="update-ribbon-reload"]').click();
-  await page.waitForFunction((version) => caches.keys().then((names) => names.length > 0 && names.every((name) => !name.startsWith("mep-shell-") || name === `mep-shell-${version}`)), after.version, { timeout: 30_000 });
-  await page.waitForSelector('[data-testid="campaign-list"]', { timeout: TIMEOUT });
-  assert((await page.locator('[data-testid="update-ribbon"]').count()) === 0, "the ribbon stays up after the reload");
-  const served = await page.evaluate(async (file) => (await fetch(file)).text(), "/settings/");
-  assert(served.includes(MARKER), "the reloaded page does not read the new version's files");
-  return `ribbon shown, Reload moved the page from ${before.version} to ${after.version}`;
-}
-
 // What the browser checks read of the run (webapp-smoke-browsers.ts).
 const shared = (run: Run) => ({ base: run.base, openContext: run.openContext, page: run.page, local: run.local, watch: (page: Page) => watch(page, run) });
 
+function pathOf(page: Page): string {
+  try {
+    return new URL(page.url()).pathname;
+  } catch {
+    return "";
+  }
+}
+
 function watch(page: Page, run: Run): void {
   keepProblems(page, () => run.offline.offline());
-  page.on("pageerror", (error) => run.errors.push(`page error: ${error.message.slice(0, 200)}`));
+  // The moments this page was navigating or closing, for the last check's reading of "Context is stopped" (webapp-smoke-errors.ts).
+  const leftAt: number[] = [];
+  const leaving = () => void leftAt.push(Date.now());
+  page.on("framenavigated", (frame) => frame === page.mainFrame() && leaving());
+  page.on("request", (request) => request.isNavigationRequest() && request.frame() === page.mainFrame() && leaving());
+  page.on("close", leaving);
+  page.on("pageerror", (error) => {
+    const line = pageErrorLine({ message: error.message, stack: error.stack, check: runningCheck, at: (performance.now() - RUN_STARTED) / 1000, path: pathOf(page), closed: page.isClosed() });
+    run.pageErrors.push({ message: error.message, line, at: Date.now(), offline: run.offline.offlineWithin(SETTLE_MS), leftAt });
+    run.log.debug(`SMOKE page error ${line.slice(0, 500)}`);
+  });
   page.on("console", (message) => {
     if (/content security policy/i.test(message.text())) run.errors.push(`CSP: ${message.text().slice(0, 200)}`);
   });
@@ -361,12 +385,15 @@ function watch(page: Page, run: Run): void {
     // A large file the device does not hold (a music loop, a picture, a booklet) cannot come while its request is offline: that is expected, and the app is silent about it, even when the failure is
     // reported just after the network came back (webapp-smoke-offline.ts). A shell file, or a large file that failed with the network on the whole time, must come.
     const expected = expectedFailure({ scan: url.pathname.startsWith("/assets/assets/scans/"), largeFile: isLargeFile(url.pathname), start: run.offline.stampOf(request), now: run.offline.now() });
-    if (url.origin === new URL(run.base).origin && run.context.pages().includes(page) && !expected) run.failures.push(`${url.pathname}: ${request.failure()?.errorText ?? "failed"}`);
+    if (url.origin === new URL(run.base).origin && run.context.pages().includes(page) && !expected) {
+      const errorText = request.failure()?.errorText ?? "failed";
+      run.failures.push({ line: `${url.pathname}: ${errorText}`, errorText, at: Date.now(), leftAt });
+    }
   });
 }
 
 async function main(log: Log): Promise<void> {
-  const { browser: asked, dir, url, persistent, artifacts: artifactsDir } = parseSmokeArgs(process.argv.slice(2), WEB_DIR);
+  const { browser: asked, dir, url, persistent, artifacts: artifactsDir, diagnoseWorker } = parseSmokeArgs(process.argv.slice(2), WEB_DIR);
   if (asked === "all") {
     // Both engines at the same time, each as its own run of this script (smoke-all.ts); this process only prints their reports.
     if (!(await runAll(process.argv.slice(2)))) throw new Error("the web app smoke failed in at least one browser");
@@ -386,6 +413,8 @@ async function main(log: Log): Promise<void> {
     base = served.base;
     local = { dir, site, overlay };
     closeServer = () => void served.server.close();
+    // The diagnostic worker is the real one with a trace of each step, served in place of `sw.js` from the start (it is never written into the export).
+    if (diagnoseWorker) overlay.set(WORKER_FILE, await diagnosticWorker(configIn(new TextDecoder().decode(site.read(WORKER_FILE) ?? new Uint8Array()))));
   }
   // A browser that will not start (WebKit is not installed) must not leave the local server open: it would keep the process, and `--browser all`, waiting.
   const { open: openContext, closeAll } = await openerFor(engine, persistent, () => (engine === "webkit" ? launchWebkit() : launchChromium())).catch((error: unknown) => {
@@ -402,7 +431,7 @@ async function main(log: Log): Promise<void> {
     });
     mainContext = opened.close;
     const { context } = opened;
-    const run: Run = { base, openContext, context, page: opened.page, log, local, restored: false, failures: [], errors: [], offline: trackOffline(context) };
+    const run: Run = { base, openContext, context, page: opened.page, log, local, restored: false, failures: [], errors: [], pageErrors: [], offline: trackOffline(context) };
     pageNow = () => run.page;
     watch(run.page, run);
     await check(results, log, "headers", () => headers(run));
@@ -411,6 +440,7 @@ async function main(log: Log): Promise<void> {
     await check(results, log, "the service worker installs, controls and keeps the shell", () => worker(run));
     await check(results, log, "offline: reload, pages and routes", () => offlineReload(run));
     await check(results, log, "offline: a large file is kept whole and answers a range", () => largeFile(run));
+    if (diagnoseWorker) await check(results, log, "diagnose: the worker's steps for a kept file offline", async () => diagnose({ page: run.page, setOffline: (offline) => run.context.setOffline(offline), files: (await workerConfig(base)).files.split("\n").filter(Boolean), log }));
     await check(results, log, "a file over the asset limit comes from the bucket, and a booklet opened once is kept", () => bigFile(run));
     await check(results, log, "Saves says when the last backup was made", () => backupTime(shared(run)));
     // Restore needs the page of a local export and the backup the smoke makes; a deployed site is checked without a saved game.
@@ -431,8 +461,12 @@ async function main(log: Log): Promise<void> {
     if (local) await check(results, log, "a rebuilt worker shows the ribbon and Reload moves to it", () => update(run));
     else skip(results, log, "a rebuilt worker shows the ribbon and Reload moves to it", "a deployed site cannot be rebuilt from here");
     await check(results, log, "no page error, no CSP violation, no file missing offline", async () => {
-      assert(run.errors.length === 0, run.errors[0] ?? "");
-      assert(run.failures.length === 0, `${run.failures.length} requests failed: ${run.failures.slice(0, 3).join(", ")}`);
+      assert(run.errors.length === 0, `${run.errors.length} CSP violations: ${run.errors.slice(0, 5).join(" | ")}`);
+      const host = new URL(run.base).host;
+      const faults = run.pageErrors.filter((record) => !expectedPageError(record, host, engine));
+      assert(faults.length === 0, `${faults.length} page errors: ${faults.slice(0, 5).map((record) => record.line).join(" | ")}`);
+      const missing = run.failures.filter((record) => !cancelledByLeaving(record, engine));
+      assert(missing.length === 0, `${missing.length} requests failed: ${missing.slice(0, 3).map((record) => record.line).join(", ")}`);
     });
   } finally {
     await mainContext?.().catch(() => undefined);
