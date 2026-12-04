@@ -20,7 +20,7 @@ import { firstShares, shareOf, sharesReady, tapShare, type Share } from "./pay.t
 import type { LegalIntent } from "../store/store.ts";
 import type { Sheet, SheetNames, SheetStat } from "./sheet-types.ts";
 import { fortitudeCommitCaution } from "../readouts/fortitude.ts";
-import { commitTap } from "./commit-limit.ts";
+import { commitTap, stillOffered } from "./commit-limit.ts";
 
 /** What the player has picked for the open sheet. `key` is the sheet's: a new sheet starts a new choice. */
 export type Choice = { key: string; ids: readonly string[]; shares: readonly Share[] };
@@ -42,7 +42,7 @@ export function startChoice(sheet: Sheet): Choice {
  * (`onlyAnswer`), else a fresh one.
  */
 export function choiceFor(sheet: Sheet, held: Choice | null, only: Choice | null = null): Choice {
-  if (held && held.key === sheet.key) return held;
+  if (held && held.key === sheet.key) return stillOffered(sheet, held);
   return only ?? startChoice(sheet);
 }
 
