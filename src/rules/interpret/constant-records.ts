@@ -1,9 +1,10 @@
 import { isStatCondition, type Effect, type Instruction } from "../../catalog/boundary.ts";
 
+import { codesWhere } from "../../catalog/effect-index.ts";
 import { holds } from "./conditions.ts";
 import { textBlank } from "../families/attachments/hold.ts";
 import { sideOf } from "../families/breaking/areas.ts";
-import { effectsOfCard } from "../families/misc/text.ts";
+import { effectsOfCard, mayHaveTiming, timingCodes } from "../families/misc/text.ts";
 import type { ReduceContext } from "./interpret.ts";
 import type { CardInstance, ScenarioState } from "../core/state.ts";
 import { inPlay } from "../core/state.ts";
@@ -32,23 +33,30 @@ export function memoOf<T>(memo: StateMemo<T>, state: ScenarioState, ctx: ReduceC
   return built;
 }
 
-const VERB_CODES = new WeakMap<readonly Effect[], Map<string, ReadonlySet<string>>>();
-
 // The codes of the cards with a record of this verb (a keyword marker such as Deep, Loot or ControlWhenFree), found by card code, of one timing or of any when `timing` is left out. Which cards print one depends on the effect list only, which is never changed
 // after the reducer is handed it, so the index is kept for the list (a state-keyed `memoOf` would rebuild it for every state the settle sweeps read it on).
 export function verbCodes(ctx: Pick<ReduceContext, "effects">, verb: Instruction["verb"], timing?: Effect["timing"]): ReadonlySet<string> {
-  let byVerb = VERB_CODES.get(ctx.effects);
-  if (!byVerb) {
-    byVerb = new Map();
-    VERB_CODES.set(ctx.effects, byVerb);
+  const question = verbQuestion(verb, timing);
+  return codesWhere(ctx.effects, question.key, question.matches);
+}
+
+// The key and test of one verb and timing, built once: a read on a list that already holds the answer builds no string and no closure.
+type VerbQuestion = { key: string; matches: (effect: Effect) => boolean };
+const VERB_QUESTIONS = new Map<string, Map<string, VerbQuestion>>();
+
+function verbQuestion(verb: Instruction["verb"], timing: Effect["timing"] | undefined): VerbQuestion {
+  let byTiming = VERB_QUESTIONS.get(verb);
+  if (!byTiming) {
+    byTiming = new Map();
+    VERB_QUESTIONS.set(verb, byTiming);
   }
-  const key = `${timing ?? "*"}:${verb}`;
-  let codes = byVerb.get(key);
-  if (!codes) {
-    codes = new Set(ctx.effects.filter((effect) => (timing == null || effect.timing === timing) && effect.instructions.some((instruction) => instruction.verb === verb)).map((effect) => effect.cardCode));
-    byVerb.set(key, codes);
+  const at = timing ?? "*";
+  let question = byTiming.get(at);
+  if (!question) {
+    question = { key: `verb:${at}:${verb}`, matches: (effect) => (timing == null || effect.timing === timing) && effect.instructions.some((instruction) => instruction.verb === verb) };
+    byTiming.set(at, question);
   }
-  return codes;
+  return question;
 }
 
 // The codes of the cards with a constant record of this verb.
@@ -62,14 +70,30 @@ const CONSTANTS: StateMemo<readonly ConstantInstruction[]> = new WeakMap();
 // conditions hold, oldest card in play first. A stat condition (read when the stat is read) is left on the instruction. Restrictions and modifier records both read this.
 // The list is built once for each state: `settle` and every legality check ask the same question of the same state many times.
 export function constantInstructions(state: ScenarioState, ctx: ReduceContext): readonly ConstantInstruction[] {
-  return memoOf(CONSTANTS, state, ctx, () => Array.from(scanConstants(state, ctx)));
+  return memoOf(CONSTANTS, state, ctx, () => scanConstants(state, ctx));
 }
 
-function* scanConstants(state: ScenarioState, ctx: ReduceContext): Generator<ConstantInstruction> {
-  const sources = Object.values(state.cards)
-    .filter((instance) => inPlay(instance.zone) || instance.zone === "victory")
-    .sort((left, right) => left.enteredPlay - right.enteredPlay || left.id.localeCompare(right.id, undefined, { numeric: true }));
-  for (const source of sources) {
+// The cards in play or in the victory display, oldest card in play first, per cards record. The list reads only each card's zone, its entry into play and
+// its id, all of the record, and many states share one record (a modifier, the stack or a window changes without touching a card), so it is sorted once.
+const SOURCES = new WeakMap<ScenarioState["cards"], readonly CardInstance[]>();
+
+function sourcesOf(state: ScenarioState): readonly CardInstance[] {
+  let sources = SOURCES.get(state.cards);
+  if (!sources) {
+    sources = Object.values(state.cards)
+      .filter((instance) => inPlay(instance.zone) || instance.zone === "victory")
+      .sort((left, right) => left.enteredPlay - right.enteredPlay || left.id.localeCompare(right.id, undefined, { numeric: true }));
+    SOURCES.set(state.cards, sources);
+  }
+  return sources;
+}
+
+function scanConstants(state: ScenarioState, ctx: ReduceContext): readonly ConstantInstruction[] {
+  const found: ConstantInstruction[] = [];
+  const constants = timingCodes(ctx, "constant");
+  for (const source of sourcesOf(state)) {
+    // A card with no constant record of its own and no attachment to lend one has none to read, so the checks below are skipped for it.
+    if (!mayHaveTiming(constants, source)) continue;
     // A card whose printed text box is blank has no constant abilities (rr.blank).
     if (textBlank(state, source.id, ctx.cards)) continue;
     // A card in the staging area of a parked stage has no player at it (isolated areas): its constants hold for nobody.
@@ -82,8 +106,9 @@ function* scanConstants(state: ScenarioState, ctx: ReduceContext): Generator<Con
       if (effect.condition && !holds(state, effect.condition, scope, ctx)) continue;
       for (const instruction of effect.instructions) {
         if ("when" in instruction && instruction.when && !isStatCondition(instruction.when) && !holds(state, instruction.when, scope, ctx)) continue;
-        yield { source, effect, instruction };
+        found.push({ source, effect, instruction });
       }
     }
   }
+  return found;
 }

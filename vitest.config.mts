@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
 
+import { plannedSkip } from "./scripts/tools/test-green.ts";
+import { greenStamp } from "./scripts/tools/test-green-reporter.ts";
 import { heavyFirst } from "./scripts/tools/test-sequencer.ts";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -14,12 +16,22 @@ const slowFiles = [
   "scripts/card-smoke/**",
   "src/play/compiler.test.ts",
   "src/campaign/fixtures.test.ts",
+  // The standalone fixtures' replays and the Nightmare games, each split over shard files that run side by side.
+  "src/campaign/fixtures-standalone-*.test.ts",
+  "src/campaign/nightmare-games-*.test.ts",
   "src/play/choice/*-sheets.test.ts",
   // Spawns the scenario scaffold's CLI and tsrs for each case: about 35 s alone.
   "scripts/tools/scenario-new.test.ts",
   // Builds every playable scenario's start tables and each screen moment (one table each, no game played): one file, about 17 s alone, with no game to split into shards.
   "scripts/checks/caption-fit.test.ts",
 ];
+
+// A plain run leaves out the game files whose inputs did not change since a green run (scripts/tools/test-green.ts): the config is loaded once per run, so the
+// decision is made here and the one line goes to stderr. Watch mode, a file filter, -t, a run with CI set and every pnpm test tool that sets TEST_ALL_GAMES play everything.
+// A shard run excludes nothing: the sequencer deals every file and then drops the skipped ones, so the shards cover the suite whatever each decided.
+const green = plannedSkip(root, { env: process.env, argv: process.argv });
+if (green.line) process.stderr.write(`${green.line}\n`);
+const sharded = process.argv.some((arg) => /^--shard(=|$)/.test(arg));
 
 function inlineSql(): Plugin {
   return {
@@ -34,7 +46,7 @@ function inlineSql(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [inlineSql()],
+  plugins: [inlineSql(), greenStamp()],
   resolve: {
     alias: {
       "@": path.resolve(root, "src"),
@@ -50,7 +62,7 @@ export default defineConfig({
       "webapp/**/*.test.ts",
       "test/**/*.test.ts",
     ],
-    exclude: process.env.VITEST_FAST ? [...configDefaults.exclude, ...slowFiles] : configDefaults.exclude,
+    exclude: [...configDefaults.exclude, ...(process.env.VITEST_FAST ? slowFiles : []), ...(sharded ? [] : green.files)],
     passWithNoTests: true,
     // Most files import the effect list and data/; one module cache per worker loads them once instead of once per file.
     // A test that changes module state or the environment puts it back (vi.unstubAllEnvs, afterEach).
@@ -59,6 +71,6 @@ export default defineConfig({
     maxWorkers: "100%",
     // node:sqlite prints an ExperimentalWarning in each worker; it is noise in every agent's test output.
     execArgv: ["--disable-warning=ExperimentalWarning"],
-    sequence: { sequencer: heavyFirst(slowFiles) },
+    sequence: { sequencer: heavyFirst(slowFiles, undefined, () => (sharded ? green.files : [])) },
   },
 });
