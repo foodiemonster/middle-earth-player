@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BACKGROUND_FILL_LIMIT, BOOKLET_FILL_LIMIT, fillLimitOf, keepWhole, RETRY_DELAYS_MS, respondTo } from "./fetch-handler.ts";
 import type { CacheLike } from "./store.ts";
-import { config, FakeCaches, network, ORIGIN } from "./test-kit.ts";
+import { config, FakeCaches, hashText, network, ORIGIN, SHELL_BODIES } from "./test-kit.ts";
 import { stored } from "./answer.ts";
+import { precache, resetShellState } from "./lifecycle.ts";
 
 const SHELL = "mep-shell-v1";
 const FILES = "mep-files";
@@ -30,6 +31,7 @@ beforeEach(() => {
   caches = new FakeCaches();
   net = network({ [`/${PICTURE}`]: "PICTURE-BYTES", [`/${LOOP}`]: "0123456789" });
   work = [];
+  resetShellState();
 });
 
 describe("the worker's answers", () => {
@@ -83,10 +85,84 @@ describe("the worker's answers", () => {
     expect(ask("/assets/assets/scans/unlisted.jpg")).toBeNull();
   });
 
-  it("falls back to the network for a shell file the cache lacks", async () => {
+  it("falls back to the network for a shell file a complete cache lacks", async () => {
+    for (const [path, body] of Object.entries(SHELL_BODIES)) net.files.set(path, body);
+    await precache(config(), { caches, fetch: net.fetch, origin: ORIGIN });
+    await (await caches.open(SHELL)).delete(`${ORIGIN}/_expo/static/js/web/entry-1.js`);
     net.files.set("/_expo/static/js/web/entry-1.js", "from network");
+    net.requests.length = 0;
     expect(await (await ask("/_expo/static/js/web/entry-1.js"))?.text()).toBe("from network");
     expect(net.requests).toHaveLength(1);
+  });
+
+  it("keeps a page of a shell an install with no page open left, then answers it from the cache", async () => {
+    for (const [path, body] of Object.entries(SHELL_BODIES)) net.files.set(path, body);
+    const response = await ask("/", { navigate: true });
+    expect(await response?.text()).toBe("home");
+    expect(response?.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
+    expect(net.requests.map((request) => new URL(request.url).pathname)).toEqual(["/index.html"]);
+    expect(await (await (await caches.open(SHELL)).match(`${ORIGIN}/index.html`))?.text()).toBe("home");
+  });
+
+  it("answers an unchanged page offline from an older build's cache while the shell is not complete", async () => {
+    await (await caches.open("mep-shell-v0")).put(`${ORIGIN}/index.html`, stored(new Blob(["home"]), "text/html", hashText("home")));
+    net.offline = true;
+    expect(await (await ask("/", { navigate: true }))?.text()).toBe("home");
+  });
+
+  it("answers every file from the older build while this build's shell is not complete, unhashed ones and this build's kept ones too", async () => {
+    const old = await caches.open("mep-shell-v0");
+    await old.put(`${ORIGIN}/index.html`, stored(new Blob(["old home"]), "text/html", "h-old"));
+    await old.put(`${ORIGIN}/_expo/static/js/web/entry-0.js`, stored(new Blob(["old entry"]), "text/javascript", "h-old-entry"));
+    // A file whose name holds no hash, which both builds have (canvaskit.wasm in the export): the older page gets its own build's.
+    await old.put(`${ORIGIN}/settings/index.html`, stored(new Blob(["old settings"]), "text/html", "h-old-settings"));
+    // A page of this build kept before its shell is complete does not switch the app to this build.
+    await shellHas("index.html", "home");
+    net.offline = true;
+    const page = await ask("/", { navigate: true });
+    expect(await page?.text()).toBe("old home");
+    expect(page?.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
+    expect(await (await ask("/_expo/static/js/web/entry-0.js"))?.text()).toBe("old entry");
+    expect(await (await ask("/settings/index.html"))?.text()).toBe("old settings");
+    // A file the older build does not have is this build's.
+    await shellHas("_expo/static/js/web/entry-1.js", "entry", "text/javascript");
+    expect(await (await ask("/_expo/static/js/web/entry-1.js"))?.text()).toBe("entry");
+  });
+
+  it("answers from the build that ran last, the oldest older cache, not a later install that did not finish", async () => {
+    await (await caches.open("mep-shell-v0")).put(`${ORIGIN}/index.html`, stored(new Blob(["v0 home"]), "text/html", "h-v0"));
+    await (await caches.open("mep-shell-v0b")).put(`${ORIGIN}/index.html`, stored(new Blob(["v0b home"]), "text/html", "h-v0b"));
+    net.offline = true;
+    expect(await (await ask("/", { navigate: true }))?.text()).toBe("v0 home");
+  });
+
+  it("answers this build from the first page load that finds its shell complete, after it deletes the older caches", async () => {
+    for (const [path, body] of Object.entries(SHELL_BODIES)) net.files.set(path, body);
+    const old = await caches.open("mep-shell-v0");
+    await old.put(`${ORIGIN}/index.html`, stored(new Blob(["old home"]), "text/html", "h-old"));
+    await old.put(`${ORIGIN}/settings/index.html`, stored(new Blob(["old settings"]), "text/html", "h-old-settings"));
+    await precache(config(), { caches, fetch: net.fetch, origin: ORIGIN });
+    // A request of the older page still open is its build's until a page load.
+    expect(await (await ask("/settings/index.html"))?.text()).toBe("old settings");
+    expect(await (await ask("/", { navigate: true }))?.text()).toBe("home");
+    expect(await caches.keys()).not.toContain("mep-shell-v0");
+    expect(await (await ask("/settings/index.html"))?.text()).toBe("settings");
+  });
+
+  it("answers the older build's page, not bytes the build did not make, when the page cannot be kept", async () => {
+    await (await caches.open("mep-shell-v0")).put(`${ORIGIN}/index.html`, stored(new Blob(["old home"]), "text/html", "h-old"));
+    net.files.set("/index.html", "home <script>injected by a proxy</script>");
+    expect(await (await ask("/", { navigate: true }))?.text()).toBe("old home");
+  });
+
+  it("fails an offline page load when the shell is not complete and no older build has the page, as the page would without a worker", async () => {
+    net.offline = true;
+    await expect(ask("/", { navigate: true })).rejects.toThrow();
+  });
+
+  it("sends a hashed file this build does not have to the network", async () => {
+    net.files.set("/_expo/static/js/web/entry-9.js", "elsewhere");
+    expect(await (await ask("/_expo/static/js/web/entry-9.js"))?.text()).toBe("elsewhere");
   });
 });
 
