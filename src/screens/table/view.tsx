@@ -34,8 +34,8 @@ import { UpdateTableMenu, type TableMenuRow } from "./update-menu";
 import type { GameStateSource } from "./copy-state";
 import type { MenuItemId } from "../../play/chrome/table-menu-items";
 import { previewCards, readCode } from "../../play/cards/table-preview";
-import { pictureKey } from "../../play/canvas/picture-key";
-import { advanceButton, advanceFace, advanceWords } from "../../play/readouts/quest-advance";
+import { nameOfCard, pictureKey } from "../../play/canvas/picture-key";
+import { advanceButton, advanceFace, advanceSides, advanceWords, revealLines } from "../../play/readouts/quest-advance";
 import { QuestAdvanceView } from "../../play/readouts/quest-advance-view";
 import { seatDialLimit } from "../../play/readouts/threat-level";
 import { useQuestAdvance } from "../../play/readouts/use-quest-advance";
@@ -277,6 +277,8 @@ export function TableView({ session, store, clock, nav, intents }: { session: Op
     notApplied: lostIsland(key) ? null : notApplied(code, session.world.cards.get(code)?.type, session.facts.get(code)?.text ?? null),
   });
   const advancedCard = advance.shown ? game.cards[advance.shown.stageId] : undefined;
+  // The stage's side A, when the advance screen offers it, and the side it opens on (quest-advance.ts advanceSides).
+  const sides = advance.shown && advancedCard ? advanceSides(game, ctx, advance.shown, sideText(advancedCard.code, "A"), resumed) : null;
   const previewed = preview
     ? previewCards(
         game,
@@ -440,6 +442,9 @@ export function TableView({ session, store, clock, nav, intents }: { session: Op
         <QuestAdvanceView
           key={advance.shown.seq}
           card={{ code: advancedCard.code, ...describe(advancedCard.code, pictureKey({ code: advancedCard.code, face: advanceFace(game, advancedCard) })) }}
+          sideA={sides?.sideA != null ? { code: advancedCard.code, ...describe(advancedCard.code), text: sides.sideA } : null}
+          opensOn={sides?.opensOn ?? "B"}
+          revealed={advance.shown.revealed ? revealLines(advance.shown.revealed, (id) => nameOfCard(game.cards, id, nameOf)) : []}
           words={advanceWords(game, ctx, advance.shown.stageId, nameOf(advancedCard.code), ledgerLine, advance.shown.also, nameOf, advance.shown.back)}
           button={advanceButton(game, ctx, advance.shown, ledgerLine, resumed)}
           asks={advance.asks}

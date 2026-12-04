@@ -4,9 +4,11 @@
 // that question: its options as tiles and the dock's buttons that answer it (dock/buttons.tsx, the same two taps as the dock). An option
 // that is a card (the encounter cards a stage looks at) shows large in the stage's place once it is picked, so the player reads it before
 // the answer. A tap on the dimmed screen does nothing: the screen holds the moment until Progress, or the answer, sends the player back to the table.
-import { useEffect } from "react";
+// A stage whose side A has printed lines opens on side A and turns to side B on a tap, and a switch shows either side (quest-advance.ts).
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CardImage } from "../../ui/card-image.tsx";
@@ -14,7 +16,7 @@ import { BAR_PAD, MENU_BUTTON } from "../chrome/top-bar-layout.ts";
 import { ringRoom, ringScroll } from "../../ui/focus-ring-style.ts";
 import { PreviewPicture, type PreviewCard } from "../cards/card-preview.tsx";
 import { DockButtons } from "../choice/dock/buttons.tsx";
-import { springConfig, useMotionScale } from "../../ui/motion-run.ts";
+import { springConfig, timing, useMotionScale } from "../../ui/motion-run.ts";
 import { MOTION } from "../../ui/motion-tokens.ts";
 import { fitCard, previewSideSize, previewSize } from "../cards/preview-size.ts";
 import { PrimaryButton } from "../../ui/buttons.tsx";
@@ -26,8 +28,15 @@ import { useUiScale } from "../../ui/ui-scale.ts";
 import type { TableChoice } from "../choice/use-table-choice.ts";
 import { useTableTokens } from "../../ui/use-table-tokens.ts";
 import { Text } from "../../ui/text.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
+import { announce } from "../../ui/announce.ts";
+import type { Side } from "./quest-advance.ts";
 
 const SCRIM = 0.9;
+
+const SIDES: readonly Side[] = ["A", "B"];
+const SIDE_WORDS: Record<Side, string> = { A: "Side A", B: "Side B" };
+const TURN_HINT = "Shows side B, the side the stage is played on";
 
 // Under options that are cards: a tap picks one and shows it large; a long press opens it in the card preview (Right-click on the web, click-words.ts).
 const READ_HINT = "Tap a card to choose it and see it large. Hold a card to read it.";
@@ -39,6 +48,9 @@ const MENU_CLEAR = MENU_BUTTON + 2 * BAR_PAD - 16;
 
 export function QuestAdvanceView({
   card,
+  sideA,
+  opensOn,
+  revealed,
   words,
   button,
   asks,
@@ -49,6 +61,12 @@ export function QuestAdvanceView({
   onProgress,
 }: {
   card: PreviewCard;
+  // The stage's side A when the screen offers it (quest-advance.ts hasSideA): the screen opens on it and turns to `card`, its side B.
+  sideA: PreviewCard | null;
+  // The side the screen opens on (quest-advance.ts advanceSides): A when side A's lines resolved in this moment or its effect asks.
+  opensOn: Side;
+  // What the stage's reveal did that no card shows, a line each (quest-advance.ts revealLines).
+  revealed: readonly string[];
   words: { eyebrow: string | null; title: string; detail: string | null; also: readonly string[] };
   // The button back to the table (advanceButton): Begin, Continue or Progress.
   button: { label: string; hint: string };
@@ -68,6 +86,12 @@ export function QuestAdvanceView({
   const t = useTableTokens();
   const s = useUiScale();
   const progress = useSharedValue(scale === 0 ? 1 : 0);
+  // The side on screen, and the turn between the sides: 0 on side A, 1 on side B. `turned`: side B has been shown once (Turn to side B is offered
+  // only before); `settled`: the turn has ended, so the primary that replaced Turn to side B does not take a second tap meant for the turn.
+  const [side, setSide] = useState<Side>(sideA != null ? opensOn : "B");
+  const [turned, setTurned] = useState(side === "B");
+  const [settled, setSettled] = useState(true);
+  const turn = useSharedValue(side === "A" ? 0 : 1);
   const wide = screen.width > screen.height;
   // On a short wide screen (a phone on its side) the rows are dense (one line each), so four fit with the answer; the question's own sentence stays above them, where the choice is read.
   const short = wide && screen.height < SHORT * s;
@@ -84,6 +108,39 @@ export function QuestAdvanceView({
   useEffect(() => {
     if (scale > 0) progress.set(withSpring(1, springConfig(MOTION.previewIn, scale)));
   }, [progress, scale]);
+  useEffect(() => {
+    const to = side === "A" ? 0 : 1;
+    if (scale === 0) turn.set(to);
+    else {
+      turn.set(
+        withTiming(to, timing(MOTION.stageTurn, scale), (finished) => {
+          if (finished) scheduleOnRN(setSettled, true);
+        }),
+      );
+    }
+    return () => cancelAnimation(turn);
+  }, [side, scale, turn]);
+  // Side A narrows to nothing over the first half of the turn and side B widens over the second.
+  const sideAStyle = useAnimatedStyle(() => {
+    const across = Math.cos(Math.PI * turn.get());
+    return { opacity: across > 0 ? 1 : 0, transform: [{ scaleX: Math.max(0.001, across) }] };
+  });
+  const sideBStyle = useAnimatedStyle(() => {
+    const across = -Math.cos(Math.PI * turn.get());
+    return { opacity: across > 0 ? 1 : 0, transform: [{ scaleX: Math.max(0.001, across) }] };
+  });
+  // Turn to side B stands in the primary's place until side B was shown once; the side switch only changes the side.
+  const turning = sideA != null && !turned && !asks;
+  const turnOver = () => {
+    setSettled(scale === 0);
+    setSide("B");
+    setTurned(true);
+    announce("Side B");
+  };
+  const ignore = () => undefined;
+  // Both sides are drawn while the stage itself is shown (not a picked option's card).
+  const sides = sideA != null && shown === card ? sideA : null;
+  const corner = cardCorner(inner.width, inner.height);
   const scrimStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())) * SCRIM }));
   const cardStyle = useAnimatedStyle(() => {
     const p = progress.get();
@@ -108,8 +165,20 @@ export function QuestAdvanceView({
         ]}
       >
         <Animated.View style={[{ width: size.width, height: size.height, alignItems: "center", justifyContent: "center" }, cardStyle]}>
-          <View style={{ width: inner.width, height: inner.height, borderRadius: shown.source ? 0 : cardCorner(inner.width, inner.height), overflow: "hidden", backgroundColor: shown.source ? "transparent" : t.paper }}>
-            <PreviewPicture card={shown} width={inner.width} height={inner.height} />
+          <View style={{ width: inner.width, height: inner.height, borderRadius: shown.source ? 0 : corner, overflow: "hidden", backgroundColor: shown.source || sides ? "transparent" : t.paper }}>
+            {sides ? (
+              <>
+                {/* Each side is its own card, its paper with it when it has no picture, so the whole card narrows as it turns. */}
+                <Animated.View testID="quest-advance-side-a-card" importantForAccessibility={side === "A" ? "auto" : "no-hide-descendants"} accessibilityElementsHidden={side !== "A"} aria-hidden={side !== "A"} style={[StyleSheet.absoluteFill, { borderRadius: corner, overflow: "hidden", backgroundColor: sides.source ? "transparent" : t.paper }, sideAStyle]}>
+                  <PreviewPicture card={sides} width={inner.width} height={inner.height} imageKey={`${sides.code}:A`} />
+                </Animated.View>
+                <Animated.View testID="quest-advance-side-b-card" importantForAccessibility={side === "B" ? "auto" : "no-hide-descendants"} accessibilityElementsHidden={side !== "B"} aria-hidden={side !== "B"} style={[StyleSheet.absoluteFill, { borderRadius: corner, overflow: "hidden", backgroundColor: card.source ? "transparent" : t.paper }, sideBStyle]}>
+                  <PreviewPicture card={card} width={inner.width} height={inner.height} imageKey={`${card.code}:B`} />
+                </Animated.View>
+              </>
+            ) : (
+              <PreviewPicture card={shown} width={inner.width} height={inner.height} />
+            )}
           </View>
         </Animated.View>
         <View style={wide ? { flex: 1, maxWidth: 360 * s, marginLeft: 20 * s, maxHeight: roomH - 16 * s } : { width: size.width, marginTop: 16 * s, flexShrink: 1 }}>
@@ -125,7 +194,8 @@ export function QuestAdvanceView({
               {words.title}
             </Text>
           </View>
-          {words.detail && !(asks && short && bare) ? (
+          {/* The detail is side B's rule (its quest points, what holds it), so it waits until side B was shown. */}
+          {words.detail && !(asks && short && bare) && (turned || side === "B") ? (
             <Text testID="quest-advance-detail" className="mt-1 text-label text-muted">
               {words.detail}
             </Text>
@@ -135,6 +205,21 @@ export function QuestAdvanceView({
               {line}
             </Text>
           ))}
+          {revealed.length > 0 && !(asks && short) ? (
+            <View testID="quest-advance-revealed" className="mt-2">
+              <Text className="font-display text-eyebrow uppercase text-accent">When revealed</Text>
+              {revealed.map((line) => (
+                <Text key={line} className="mt-1 text-label text-bone">
+                  {line}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {sideA && !(asks && short) ? (
+            <View className="mt-3 self-start">
+              <Segmented options={SIDES} value={side} onChange={setSide} testIDPrefix="quest-advance-side" accessibilityLabel="Card side" words={SIDE_WORDS} compact />
+            </View>
+          ) : null}
           {asks ? (
             <View testID="quest-advance-asks" className="mt-3" style={{ flexShrink: 1 }}>
               <Text className="font-display text-eyebrow uppercase text-accent">{choice.header.step}</Text>
@@ -171,7 +256,13 @@ export function QuestAdvanceView({
             </View>
           ) : (
             <View className="mt-4">
-              <PrimaryButton label={button.label} testID="quest-advance-progress" accessibilityHint={button.hint} onPress={onProgress} />
+              {/* One button, so focus stays on it when Turn to side B becomes Begin, Continue or Progress; a tap during the turn does nothing. */}
+              <PrimaryButton
+                label={turning ? "Turn to side B" : button.label}
+                testID={turning ? "quest-advance-turn" : "quest-advance-progress"}
+                accessibilityHint={turning ? TURN_HINT : button.hint}
+                onPress={turning ? turnOver : settled ? onProgress : ignore}
+              />
             </View>
           )}
         </View>
