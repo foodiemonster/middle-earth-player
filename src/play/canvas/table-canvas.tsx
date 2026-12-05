@@ -9,6 +9,7 @@ import { ReaderTable } from "./reader-table.tsx";
 import { RowFeetProbe } from "./row-feet-probe.tsx";
 import type { TableCanvasProps } from "./table-canvas-types.ts";
 import { relayKeys } from "./table-keys.ts";
+import { AltLookLayer } from "./web/alt-look-layer.tsx";
 import { ShortcutSheet } from "../chrome/web/shortcut-sheet.tsx";
 import { shortcutSheet } from "../../ui/web/shortcut-sheet-store.ts";
 
@@ -47,6 +48,7 @@ function TableOrList(props: TableCanvasProps) {
   return (
     <>
       <TableKeys />
+      <AltLookLayer picture={props.picture} nameOf={props.nameOf} revision={props.pictureRevision} />
       {status !== "ready" ? (
         <ListTable {...props} />
       ) : (
