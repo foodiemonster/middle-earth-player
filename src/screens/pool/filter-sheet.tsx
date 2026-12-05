@@ -3,34 +3,32 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { traitTokens } from "../../catalog/deck-save";
-import { GameIcon } from "../../ui/game-icon";
-import type { IconName } from "../../ui/icon-map";
 import { useReduceMotion } from "../../ui/motion-run";
-import { PaperSheet, PrimaryButton, SettingSwitch, SphereMark, TextButton, markedSphere, sphereWord } from "../kit/chrome";
-import { usePalette } from "../kit/palette-hook";
+import { PaperSheet, PrimaryButton, SettingSwitch, TextButton, sphereWord } from "../kit/chrome";
 import { SheetModal } from "../kit/sheet-modal";
 import {
-  costOptions,
   filterSheetAnimation,
   packChooserRows,
   packDetail,
   traitChooserRows,
+  withStatRange,
   type PackGroup,
   type PoolCard,
   type PoolFilter,
 } from "./filter";
-import { withAlphaHex } from "../../ui/tokens";
-import { useUiScale } from "../../ui/ui-scale";
+import { pickBound, POOL_STATS, poolStat, rangeWords, statOptions, type PoolStat } from "./stats";
+import { PaperChip, StatMark } from "./sheet-parts";
 import { withSound } from "../../ui/sound/sound";
 import { useSizeClass } from "../../ui/use-size-class";
 import { Text } from "../../ui/text";
 
 type FilterRow = PoolCard & { typeName: string; sphereName: string | null };
 
-type Chooser = "pack" | "trait" | "cost" | null;
+type Chooser = "pack" | "trait" | PoolStat | null;
 
-// The pool's filter as a paper sheet over the list: sphere chips, then pack, trait and cost choosers and the switches (Unique, Applied
-// only, and My collection while the collection leaves something out). It edits `filter` (the draft); Apply hands it back, Close and the scrim drop it.
+// The pool's filter as a paper sheet over the list: sphere chips, then pack and trait choosers, a range chooser for each printed
+// stat (pool/stats.ts), and the switches (Unique, Applied only, and My collection while the collection leaves something out). It
+// edits `filter` (the draft); Apply hands it back, Close and the scrim drop it.
 export function PoolFilterSheet({
   open,
   rows,
@@ -65,7 +63,6 @@ export function PoolFilterSheet({
   const reduceMotion = useReduceMotion();
   const spheres = useMemo(() => sphereChoices(rows), [rows]);
   const traits = useMemo(() => traitChoices(rows), [rows]);
-  const costs = useMemo(() => costOptions(rows), [rows]);
 
   function dismiss(): void {
     setChooser(null);
@@ -113,9 +110,10 @@ export function PoolFilterSheet({
                 onChoose={setChooser}
               />
             ) : (
-              <CostChooser
+              <StatChooser
+                stat={chooser}
                 filter={filter}
-                costs={costs}
+                rows={rows}
                 onChange={onChange}
                 onBack={() => setChooser(null)}
               />
@@ -135,46 +133,18 @@ export function PoolFilterSheet({
   );
 }
 
-function Chip({
-  label,
-  selected,
-  onPress,
-  sphere,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  sphere?: string;
-}) {
-  const palette = usePalette();
-  const mark = sphere ? markedSphere(sphere) : null;
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      aria-checked={selected}
-      onPress={withSound(onPress, "ui.select")}
-      className="mb-2 mr-2 min-h-touch flex-row items-center gap-2 rounded-control px-4"
-      style={{ backgroundColor: selected ? palette.ink : withAlphaHex(palette.ink, 0.08) }}
-    >
-      {mark ? <SphereMark sphere={mark} /> : null}
-      <Text className={selected ? "text-body font-semibold text-paper" : "text-body text-ink"}>{label}</Text>
-    </Pressable>
-  );
-}
-
 // `opens` is a row that opens a list of choices (its hint says so); the rows in that list pick one.
-function OptionRow({ label, detail, onPress, icon, opens = false }: { label: string; detail: string; onPress: () => void; icon?: IconName; opens?: boolean }) {
-  const s = useUiScale();
+function OptionRow({ label, detail, onPress, stat, opens = false, testID }: { label: string; detail: string; onPress: () => void; stat?: PoolStat; opens?: boolean; testID?: string }) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityHint={opens ? "Opens a choice" : undefined}
       onPress={withSound(onPress, "ui.confirm")}
       className="min-h-14 flex-row items-center justify-between"
     >
       <View className="flex-row items-center gap-2">
-        {icon ? <GameIcon name={icon} size={16 * s} tint="ink" /> : null}
+        {stat ? <StatMark stat={stat} size={16} tint="ink" /> : null}
         <Text className="text-body text-ink">{label}</Text>
       </View>
       <Text className="ml-3 shrink text-label text-inkMuted" numberOfLines={1}>
@@ -184,11 +154,11 @@ function OptionRow({ label, detail, onPress, icon, opens = false }: { label: str
   );
 }
 
-function chooserTitle(chooser: "pack" | "trait" | "cost" | null): string {
+function chooserTitle(chooser: Chooser): string {
   if (chooser === "pack") return "Pack or cycle";
   if (chooser === "trait") return "Trait";
-  if (chooser === "cost") return "Cost";
-  return "Filter";
+  if (chooser === null) return "Filter";
+  return poolStat(chooser).label;
 }
 
 function FilterBody({
@@ -206,7 +176,7 @@ function FilterBody({
   collection: boolean;
   heroes: boolean;
   onChange: (next: PoolFilter) => void;
-  onChoose: (chooser: "pack" | "trait" | "cost") => void;
+  onChoose: (chooser: Exclude<Chooser, null>) => void;
 }) {
   return (
     <View>
@@ -215,7 +185,7 @@ function FilterBody({
       </Text>
       <View className="flex-row flex-wrap" accessibilityRole="radiogroup" accessibilityLabel="Sphere">
         {spheres.map((sphere) => (
-          <Chip
+          <PaperChip
             key={sphere.code}
             label={sphere.name}
             sphere={sphere.code}
@@ -227,7 +197,9 @@ function FilterBody({
       <View className="mt-1" />
       <OptionRow opens label="Pack or cycle" detail={packDetail(filter, groups)} onPress={() => onChoose("pack")} />
       <OptionRow opens label="Trait" detail={filter.trait ?? "Any"} onPress={() => onChoose("trait")} />
-      <OptionRow opens label="Cost" icon="cost" detail={filter.cost ?? "Any"} onPress={() => onChoose("cost")} />
+      {POOL_STATS.map((stat) => (
+        <OptionRow key={stat.key} testID={`pool-stat-${stat.key}`} opens label={stat.label} stat={stat.key} detail={rangeWords(filter.stats[stat.key])} onPress={() => onChoose(stat.key)} />
+      ))}
       <SettingSwitch surface="paper" roomy label="Unique" value={filter.unique} onChange={(unique) => onChange({ ...filter, unique })} testID="pool-unique" />
       {/* The Messenger of the King heroes are never played: what the app applies and what the player owns do not narrow them. */}
       {heroes ? null : (
@@ -266,29 +238,53 @@ function OptionList<T extends { key: string; label: string; detail: string }>({
   );
 }
 
-function CostChooser({
+const BOUNDS = [
+  { bound: "min", title: "At least" },
+  { bound: "max", title: "At most" },
+] as const;
+
+// One stat's range: an "At least" row and an "At most" row of chips, Any first, then each value the pool prints. Both picks stay
+// open together; Back returns to the sheet. A pick past the other bound moves that bound with it (pickBound).
+function StatChooser({
+  stat,
   filter,
-  costs,
+  rows,
   onChange,
   onBack,
 }: {
+  stat: PoolStat;
   filter: PoolFilter;
-  costs: string[];
+  rows: readonly FilterRow[];
   onChange: (next: PoolFilter) => void;
   onBack: () => void;
 }) {
-  function pick(next: PoolFilter): void {
-    onChange(next);
-    onBack();
-  }
-
+  const values = useMemo(() => statOptions(rows, stat), [rows, stat]);
+  const range = filter.stats[stat];
+  const label = poolStat(stat).label;
   return (
     <View>
       <TextButton testID="pool-chooser-back" label="Back" tone="ink" onPress={onBack} />
-      <OptionRow label="Any" detail="" onPress={() => pick({ ...filter, cost: null })} />
-      {costs.map((cost) => (
-        <OptionRow key={cost} label={cost} icon="cost" detail="" onPress={() => pick({ ...filter, cost })} />
-      ))}
+      {BOUNDS.map(({ bound, title }) => {
+        const picked = range?.[bound] ?? null;
+        return (
+          <View key={bound} className="mt-3">
+            <Text accessibilityRole="header" className="mb-2 text-label text-inkLabel">
+              {title}
+            </Text>
+            <View className="flex-row flex-wrap" accessibilityRole="radiogroup" accessibilityLabel={`${label}, ${title.toLowerCase()}`}>
+              {[null, ...values].map((value) => (
+                <PaperChip
+                  key={value ?? "any"}
+                  testID={`pool-${stat}-${bound}-${value ?? "any"}`}
+                  label={value == null ? "Any" : String(value)}
+                  selected={picked === value}
+                  onPress={() => onChange(withStatRange(filter, stat, pickBound(range, bound, value)))}
+                />
+              ))}
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
