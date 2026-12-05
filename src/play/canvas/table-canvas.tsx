@@ -10,8 +10,13 @@ import { RowFeetProbe } from "./row-feet-probe.tsx";
 import type { TableCanvasProps } from "./table-canvas-types.ts";
 import { relayKeys } from "./table-keys.ts";
 import { AltLookLayer } from "./web/alt-look-layer.tsx";
+import { altLookStore } from "./web/alt-look-store.ts";
 import { ShortcutSheet } from "../chrome/web/shortcut-sheet.tsx";
+import { StopsAsk } from "../chrome/web/stops-ask.tsx";
+import { StopsPanel } from "../chrome/web/stops-panel.tsx";
 import { shortcutSheet } from "../../ui/web/shortcut-sheet-store.ts";
+import { onStopsLayerOpen, stopsAsk, stopsPanel } from "../../ui/web/stops-store.ts";
+import type { TableStore } from "../store/store.ts";
 
 const Drawn = lazy(() => import("./table-canvas.native.tsx").then((module) => ({ default: module.TableCanvas })));
 
@@ -26,17 +31,29 @@ function ListTable(props: TableCanvasProps) {
   );
 }
 
-// The keys the table maps, wherever the focus is (table-keys.ts), while the table is on screen, and the shortcut list the ? key opens (shortcut-sheet.tsx).
-function TableKeys() {
+// The keys the table maps, wherever the focus is (table-keys.ts), while the table is on screen, the shortcut list the ? key opens (shortcut-sheet.tsx), the Stops panel the S key
+// opens (stops-panel.tsx) and the first game's question about Stops (stops-ask.tsx).
+function TableKeys({ store }: { store: TableStore }) {
   useEffect(() => {
     const unbind = relayKeys();
+    // A Stops layer opening over the table puts the Alt look back: an open cover shows no look.
+    const unwatch = onStopsLayerOpen(() => altLookStore.getState().set(null));
     return () => {
       unbind();
+      unwatch();
       // A list left open does not open again over the next table.
       shortcutSheet.getState().set(false);
+      stopsPanel.getState().set(false);
+      stopsAsk.getState().set(false);
     };
   }, []);
-  return <ShortcutSheet />;
+  return (
+    <>
+      <ShortcutSheet />
+      <StopsPanel store={store} />
+      <StopsAsk store={store} />
+    </>
+  );
 }
 
 function TableOrList(props: TableCanvasProps) {
@@ -47,7 +64,7 @@ function TableOrList(props: TableCanvasProps) {
   }, []);
   return (
     <>
-      <TableKeys />
+      <TableKeys store={props.store} />
       <AltLookLayer picture={props.picture} nameOf={props.nameOf} revision={props.pictureRevision} />
       {status !== "ready" ? (
         <ListTable {...props} />

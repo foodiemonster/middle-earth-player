@@ -23,7 +23,16 @@ describe("routeKey", () => {
     expect(routeKey({ kind: "help" }, moment())).toEqual({ kind: "help" });
   });
 
-  it("runs nothing while the shortcut list is open, Undo included", () => {
+  it("opens the Stops panel on S only as relayed, and on the dock's terms", () => {
+    const stops = { kind: "stops" } as const;
+    expect(routeKey(stops, moment({ relayed: false }))).toBeNull();
+    expect(routeKey(stops, moment())).toEqual({ kind: "stops" });
+    expect(routeKey(stops, moment({ sheetOpen: true }))).toBeNull();
+    expect(routeKey(stops, moment({ advance: { shown: true, asks: false } }))).toBeNull();
+    for (const layer of ["spotlightOpen", "scrubOpen", "menuOpen", "moreOpen", "linesOpen", "previewOpen", "readingOpen"] as const) expect(routeKey(stops, moment({}, { [layer]: true }))).toBeNull();
+  });
+
+  it("runs nothing while the shortcut list or a Stops layer is open, Undo included", () => {
     for (const key of [space, one, { kind: "undo" } as const, { kind: "escape" } as const]) expect(routeKey(key, moment({ sheetOpen: true }))).toBeNull();
   });
 
@@ -59,6 +68,15 @@ describe("routeKey", () => {
     // A layer over the preview is what Escape would close first.
     expect(routeKey(unlook, moment({}, { previewOpen: true, menuOpen: true }))).toBeNull();
     expect(routeKey(unlook, moment({ sheetOpen: true }, { previewOpen: true }))).toBeNull();
+  });
+
+  it("runs a hand's look (Up on a hovered card) over the table, and nothing under a Stops layer or a preview", () => {
+    const look = { kind: "hand", act: "look" } as const;
+    expect(routeKey(look, moment())).toEqual({ kind: "hand", act: "look" });
+    expect(routeKey(look, moment({ sheetOpen: true }))).toBeNull();
+    expect(routeKey(look, moment({}, { previewOpen: true }))).toBeNull();
+    expect(routeKey({ kind: "unlook" }, moment({ sheetOpen: true }))).toBeNull();
+    expect(routeKey({ kind: "stops" }, moment({}, { previewOpen: true }))).toBeNull();
   });
 
   it("opens the table to its hand's keys only where the route would run them", () => {
