@@ -7,14 +7,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { BodyText, Chip, Eyebrow, NavBar, Screen, ScreenScroll, ScreenTitle, TwoPane } from "../../kit/chrome";
-import { CardFacts, CardName, CardPicture, DeckUse, useCardPicture, useCardRow } from "../../pool/card-detail";
+import { BodyText, Chip, NavBar, Screen, ScreenScroll, ScreenTitle, TwoPane } from "../../kit/chrome";
+import { CardFacts, CardName, CardPicture, DeckUse, useCardRow } from "../../pool/card-detail";
+import { CardSideSwitch, useCardSide } from "../../pool/card-side";
 import { useListPreview } from "../../pool/list-preview";
 import { pictureMaxWidth, type PicturePane } from "../../pool/card-picture";
 import { DECORATIVE_ALT } from "../../../ui/decorative";
 import { cachePolicyFor } from "../../../ui/image-cache";
-import { CardTextView } from "../../../play/cards/card-text-view";
-import { sideText } from "../../../play/cards/ledger";
 import { nightFade } from "../../../ui/surfaces";
 import { useTableTokens } from "../../../ui/use-table-tokens";
 import { routeCode } from "../../nav/route-code";
@@ -94,42 +93,41 @@ export default function CardScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ code: string; side?: string }>();
   const code = routeCode(params.code);
-  // `side=B`: a card with an Upgraded side (the Spend XP rows) also shows that side's printed lines, read from the printed-text ledger.
-  const upgraded = code != null && routeCode(params.side) === "B" ? sideText(code, "B") : null;
   const { size, width: windowWidth } = useSizeClass();
   const insets = useSafeAreaInsets();
   // Expanded: the picture has a pane of its own, measured, and is sized by its height.
   const [pane, setPane] = useState<PicturePane | null>(null);
   const row = useCardRow(code);
-  // A tap on the picture opens it large, as a long press does in a list; Details is left out, since this is the card's screen.
+  // A two-sided card shows one side at a time (card-side.tsx). `side=B` (the Spend XP rows of a card with an Upgraded side) opens it on side B.
+  const { twoSided, side, setSide, shown, picture: shownPicture } = useCardSide(row, routeCode(params.side) === "B" ? "B" : "A");
+  // A tap on the picture opens it large, as a long press does in a list, on the side shown with the other in its strip; Details is left
+  // out, since this is the card's screen.
   const preview = useListPreview({ details: false });
-  const { preview: previewSource, intrinsic } = useCardPicture(code, row?.imagesrc ?? null);
+  const { preview: previewSource, intrinsic } = shownPicture;
+  const openLarge = () => {
+    if (!code) return;
+    if (side === "B") preview.openSides([{ code, side: "B" }, { code, side: "A" }]);
+    else preview.openCode(code);
+  };
   // A quest card is printed sideways.
   const maxWidth = pictureMaxWidth(size, windowWidth, s, pane, intrinsic != null && intrinsic.height < intrinsic.width);
 
   if (!code) throw new Error("Missing route code");
 
   const picture =
-    row && previewSource && intrinsic && maxWidth != null ? (
-      <CardPicture row={row} preview={previewSource} intrinsic={intrinsic} width={maxWidth} wrap={(image, box) => (
-          <Zoomable width={box.width} height={box.height} label={row.name} onTap={() => preview.openCode(row.code)}>
+    shown && previewSource && intrinsic && maxWidth != null ? (
+      <CardPicture row={shown} preview={previewSource} intrinsic={intrinsic} width={maxWidth} wrap={(image, box) => (
+          <Zoomable width={box.width} height={box.height} label={shown.name} onTap={openLarge}>
             {image}
           </Zoomable>
         )}
       />
     ) : null;
-  const details = row ? (
+  const details = row && shown ? (
     <>
-      <CardName row={row} />
-      <CardFacts row={row} />
-      {upgraded ? (
-        <View testID="card-upgraded-side" className="mt-5">
-          <Eyebrow tone="accent" header>Upgraded side</Eyebrow>
-          <View className="mt-2">
-            <CardTextView text={upgraded} />
-          </View>
-        </View>
-      ) : null}
+      {twoSided ? <CardSideSwitch side={side} onSide={setSide} /> : null}
+      <CardName row={shown} />
+      <CardFacts row={shown} noteUnapplied={side === "A"} />
       <DeckUse code={row.code} />
     </>
   ) : (

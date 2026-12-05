@@ -6,7 +6,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 
-import { cards } from "../../catalog/schema";
+import { cards, type UpgradedStats } from "../../catalog/schema";
 import { Chevron, Eyebrow, sphereWord, useTitleShadow } from "../kit/chrome";
 import { useDatabases } from "../data/databases";
 import { listDecks } from "../deck/store";
@@ -51,6 +51,11 @@ export type CardRow = {
   text: string | null;
   errata: string | null;
   imagesrc: string | null;
+  // Side B's picture to download and its own title, where it has them (card-back.ts).
+  backImagesrc: string | null;
+  backName: string | null;
+  // The stats side B prints where the catalog holds them (card-back.ts, sideBRow).
+  upgraded: UpgradedStats | null;
 };
 
 /** The catalog's row for a card, or undefined when the catalog lacks it. */
@@ -79,6 +84,9 @@ export function useCardRow(code: string | null): CardRow | undefined {
         text: cards.text,
         errata: cards.errata,
         imagesrc: cards.imagesrc,
+        backImagesrc: cards.backImagesrc,
+        backName: cards.backName,
+        upgraded: cards.upgraded,
       })
       .from(cards)
       .where(eq(cards.code, code))
@@ -204,9 +212,12 @@ export function CardName({ row, size = 28 }: { row: CardRow; size?: number }) {
   );
 }
 
-/** The row of stats and the card's text, with the lines no effect record reads and what the card still does without them. */
-export function CardFacts({ row }: { row: CardRow }) {
-  const unapplied: NotApplied | null = notApplied(row.code, row.typeCode, row.errata ?? row.text);
+/**
+ * The row of stats and the card's text, with the lines no effect record reads and what the card still does without them. `noteUnapplied`
+ * false leaves that note out: the card screen's side B, whose lines are not the ones the note reads.
+ */
+export function CardFacts({ row, noteUnapplied = true }: { row: CardRow; noteUnapplied?: boolean }) {
+  const unapplied: NotApplied | null = noteUnapplied ? notApplied(row.code, row.typeCode, row.errata ?? row.text) : null;
   const cost = costOrThreat(row);
   const stats: { label: string; value: string; icon: IconName }[] = [
     ...(cost ? [{ label: cost.label, value: cost.value, icon: cost.label === "Cost" ? ("cost" as const) : ("threat" as const) }] : []),
@@ -274,26 +285,5 @@ export function DeckUse({ code }: { code: string }) {
         </View>
       )}
     </Pressable>
-  );
-}
-
-/**
- * The detail pane beside the pool (the Cards hub on a tablet in landscape): the picture at the pane's width, the name, the facts and
- * the decks it is in, scrolling on its own. A tap on another card fills it again; nothing is pushed.
- */
-export function CardDetailPane({ code, width }: { code: string; width: number }) {
-  const row = useCardRow(code);
-  const { preview, intrinsic } = useCardPicture(code, row?.imagesrc ?? null);
-  const s = useUiScale();
-  if (!row) return <Text className="text-body text-muted">{`Card ${code} is not in the catalog.`}</Text>;
-  return (
-    <View testID="card-detail-pane">
-      {preview && intrinsic ? <CardPicture row={row} preview={preview} intrinsic={intrinsic} width={Math.min(width - 32 * s, 260 * s)} /> : null}
-      <View className="mt-5">
-        <CardName row={row} size={24} />
-      </View>
-      <CardFacts row={row} />
-      <DeckUse code={row.code} />
-    </View>
   );
 }
