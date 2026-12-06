@@ -1,5 +1,5 @@
 // The web app's picture controller (docs/architecture.md, Web app): the request API, what the queue fetches next. `startPictures` runs once when the databases open (images/queue.canvaskit.ts). The groups
-// of pictures are the kept entries of the settings (state.ts): a campaign, a deck; "everything" is the mode. The cache itself is the progress, so a launch works out what each group still lacks and
+// of files are the kept entries of the settings (state.ts): a campaign, a deck, the music, the rules booklets; "everything" is the mode. The cache itself is the progress, so a launch works out what each group still lacks and
 // goes on, and a release that changes a picture (a new file name) makes it missing again. Every network request goes through `fetch`, which the service worker answers and keeps (runner.ts). The
 // state it shares is in session.ts, Remove in remove.ts and the page's events in window.ts.
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
@@ -11,22 +11,21 @@ import { campaignIds } from "../../data/campaign-data";
 
 import { campaignOfBriefing, campaignPictureCodes, nextScenario, scenarioPictureCodes } from "./codes";
 import { buildFiles, parseOfflineList } from "./files";
+import { fetchKeys, leaveEverything, resumeEntries } from "./fetching";
 import { heldKeys, isOnline, markHeld, setOnline } from "./here";
 import { getPacked } from "./packed";
-import { bytesOf, deckGroup, groupKind, keysOfCodes, missingOf, roomFor } from "./plan";
+import { bytesOf, deckGroup, groupKind, keysOfCodes } from "./plan";
 import { bindPicturePrefs } from "./prefs-store";
 import { createRunner, type CacheStore } from "./runner";
-import { entryKeys, estimate, everythingKeys, openFiles, resolveAsset, session, state, tell } from "./session";
+import { entryKeys, everythingKeys, groupKeys, openFiles, resolveAsset, session, state, tell } from "./session";
 import { withEntry, withoutEntry, withScenarios, type Entry, type Mode } from "./state";
 import { askPersist, listenToPage } from "./window";
 
-export { campaignKeys, entryKeys, everythingKeys } from "./session";
-export { removeEverything, removeGroup } from "./remove";
+export { campaignKeys, entryKeys, everythingKeys, fileKeys } from "./session";
+export { freedBy, freedByAll, removeEverything, removeGroups } from "./remove";
 
 type Db<TRun> = BaseSQLiteDatabase<"sync", TRun>;
 
-/** A picture's size where the list gives none (a card scan packed at 1200 px is about this many bytes). */
-const USUAL_PICTURE = 250 * 1024;
 // Requests that came before the cache was read: replayed once it was, so a picture already kept is not fetched again.
 let early: (() => void)[] = [];
 
@@ -67,28 +66,10 @@ export function sizeOfKeys(keys: readonly string[]): number {
   return bytesOf(keys, session.files.sizeOf);
 }
 
-/** The bytes of the kept files: pictures, booklets and music the cache holds. */
-export function heldBytes(): number {
-  return sizeOfKeys([...heldKeys()]);
-}
-
 // A screen may ask before the controller has started (its effect runs in the commit that opens the databases, ahead of the root's): the work waits for the settings and the cache, then runs.
 function afterReady(work: () => void): void {
   if (session.ready) work();
   else early.push(work);
-}
-
-async function fetchKeys(keys: readonly string[], front: boolean): Promise<void> {
-  const missing = missingOf(keys, heldKeys()).filter((key) => session.files.urlOf(key) != null);
-  if (missing.length === 0 || !session.runner) return;
-  const room = roomFor(bytesOf(missing, session.files.sizeOf, USUAL_PICTURE), await estimate());
-  if (!room.fits) {
-    state().setRuntime({ noRoom: { needed: room.needed, free: room.free } });
-    return;
-  }
-  if (state().noRoom) state().setRuntime({ noRoom: null });
-  session.runner.add(missing.flatMap((key) => (session.files.urlOf(key) ? [{ key, url: session.files.urlOf(key) ?? "" }] : [])), front);
-  tell();
 }
 
 const automatic = (): boolean => state().prefs.mode !== "ask";
@@ -143,15 +124,7 @@ export function forgetDeck(deckId: string): void {
   if (state().prefs.entries.some((entry) => entry.id === id)) state().update({ entries: withoutEntry(state().prefs.entries, id) });
 }
 
-function resumeEntries(): void {
-  if (state().prefs.mode === "everything") {
-    void fetchKeys(everythingKeys(), false);
-    return;
-  }
-  for (const entry of state().prefs.entries) if (entry.on) void fetchKeys(entryKeys(entry), false);
-}
-
-/** The player starts a campaign's (or a deck's) download, whole. */
+/** Download: the player starts a group's download, whole: a campaign (every scenario, whatever part of it was kept), a deck, the music or the rules booklets. */
 export function startGroup(id: string): void {
   if (!session.started) return;
   const current = state().prefs.entries.find((entry) => entry.id === id);
@@ -160,20 +133,29 @@ export function startGroup(id: string): void {
   void fetchKeys(entryKeys(entry), false);
 }
 
+/** Resume: the kept group goes on as it is, so a campaign kept for some of its scenarios downloads those and no more. A group with no entry starts whole. */
+export function resumeGroup(id: string): void {
+  if (!session.started) return;
+  const current = state().prefs.entries.find((entry) => entry.id === id);
+  if (!current) {
+    startGroup(id);
+    return;
+  }
+  const entry: Entry = { ...current, on: true };
+  if (!current.on) state().update({ entries: withEntry(state().prefs.entries, entry) });
+  void fetchKeys(entryKeys(entry), false);
+}
+
 /** The player stops a group's download: what is kept stays, and what other groups still want goes on. */
 export function stopGroup(id: string): void {
   if (!session.started || !session.runner) return;
   const current = state().prefs.entries.find((entry) => entry.id === id);
   if (current) state().update({ entries: withEntry(state().prefs.entries, { ...current, on: false }) });
-  else if (groupKind(id) === "campaign") state().update({ entries: withEntry(state().prefs.entries, { id, on: false }) });
-  session.runner.cancel(new Set(campaignKeysOf(id)));
+  // A deck with no entry is gone; any other group is kept as stopped, so the page says Paused and what it holds is its own.
+  else if (groupKind(id) !== null && groupKind(id) !== "deck") state().update({ entries: withEntry(state().prefs.entries, { id, on: false }) });
+  session.runner.cancel(new Set(groupKeys(id)));
   resumeEntries();
   tell();
-}
-
-function campaignKeysOf(id: string): string[] {
-  const entry = state().prefs.entries.find((each) => each.id === id);
-  return entryKeys(entry ?? { id });
 }
 
 /** The mode: Download everything starts at once; leaving it stops what only it wanted. */
@@ -182,11 +164,7 @@ export function setMode(mode: Mode): void {
   const before = state().prefs.mode;
   state().update({ mode, asked: true });
   if (mode === "everything") void fetchKeys(everythingKeys(), false);
-  else if (before === "everything" && session.runner) {
-    session.runner.cancel(new Set(everythingKeys()));
-    resumeEntries();
-    tell();
-  }
+  else if (before === "everything") leaveEverything();
 }
 
 function storeOf(cache: Cache): CacheStore {
