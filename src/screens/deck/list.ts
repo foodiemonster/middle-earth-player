@@ -5,7 +5,7 @@ import type { StatRange } from "../pool/stats";
 import { fanMadeShown } from "../data/fan-made";
 import { fanMadeCopies, startingThreat } from "./status";
 
-// The deck list's filter and view. Filtering runs in memory on the decks the list already read. The chips hold the status and the
+// The deck list's filter and view. Filtering runs in memory on the decks the list already read. The chips hold Favourites, the status and the
 // sphere; the Filter sheet (deck/filter-sheet.tsx) holds what describes a deck as a whole: its starting threat, a trait its heroes
 // share and whether the app applies every card in it. A card's own cost or stats are the card pool's, not a deck's.
 
@@ -16,6 +16,8 @@ export type DeckListSource = "any" | "official" | "fan-made";
 
 export type DeckListFilter = {
   query: string;
+  // Only the decks the player starred.
+  favourites: boolean;
   source: DeckListSource;
   status: DeckListStatus;
   // A deck matches when one of its heroes is of this sphere.
@@ -28,9 +30,9 @@ export type DeckListFilter = {
   applied: boolean;
 };
 
-export const emptyDeckListFilter: DeckListFilter = { query: "", source: "any", status: "all", sphere: null, threat: { min: null, max: null }, trait: null, applied: false };
+export const emptyDeckListFilter: DeckListFilter = { query: "", favourites: false, source: "any", status: "all", sphere: null, threat: { min: null, max: null }, trait: null, applied: false };
 
-type ListedDeck = { id: string; name: string; heroes: readonly string[]; cards?: readonly { code: string }[] };
+type ListedDeck = { id: string; name: string; heroes: readonly string[]; cards?: readonly { code: string }[]; favourite?: boolean };
 type HeroFacts = ReadonlyMap<string, { name: string; sphereCode: string | null; sphereName?: string | null; threat?: number | null; traits?: string | null; origin?: string | null }>;
 
 const NONE: ReadonlySet<string> = new Set();
@@ -43,7 +45,7 @@ function inThreat(deck: ListedDeck, range: StatRange, heroes: HeroFacts): boolea
 }
 
 /**
- * The decks that match: the search names the deck or one of its heroes; status, sphere and the sheet's fields narrow it. Order is
+ * The decks that match: the search names the deck or one of its heroes; Favourites, status, sphere and the sheet's fields narrow it. Order is
  * kept. `inactive` is the codes whose text the app does not apply (notAppliedIn), read by Applied only.
  */
 export function filterDecks<T extends ListedDeck>(decks: readonly T[], filter: DeckListFilter, heroes: HeroFacts, ready: (deck: T) => boolean, inactive: ReadonlySet<string> = NONE): T[] {
@@ -53,6 +55,7 @@ export function filterDecks<T extends ListedDeck>(decks: readonly T[], filter: D
       const names = [deck.name, ...deck.heroes.map((code) => heroes.get(code)?.name ?? "")];
       if (!names.some((name) => name.toLowerCase().includes(query))) return false;
     }
+    if (filter.favourites && !deck.favourite) return false;
     if (filter.source !== "any" && deckHoldsFanMade(deck, heroes) !== (filter.source === "fan-made")) return false;
     if (filter.status === "ready" && !ready(deck)) return false;
     if (filter.status === "unready" && ready(deck)) return false;
@@ -62,6 +65,20 @@ export function filterDecks<T extends ListedDeck>(decks: readonly T[], filter: D
     if (trait && !deck.heroes.some((code) => traitTokens(heroes.get(code)?.traits ?? null).includes(trait))) return false;
     if (filter.applied && [...deck.heroes, ...(deck.cards ?? []).map((card) => card.code)].some((code) => inactive.has(code))) return false;
     return true;
+  });
+}
+
+/**
+ * The decks in list order with the group headings among them: while the list shows favourites and other decks, Favourites heads
+ * the first and Other decks the second; with one group only there is no heading. `shown` holds the favourites first (listDecks).
+ */
+export function deckListGroups<T extends { favourite?: boolean }>(shown: readonly T[]): ({ kind: "heading"; key: string; title: string } | { kind: "deck"; deck: T })[] {
+  const headed = shown.some((deck) => deck.favourite) && shown.some((deck) => !deck.favourite);
+  return shown.flatMap((deck, at) => {
+    const item = { kind: "deck" as const, deck };
+    if (headed && at === 0) return [{ kind: "heading" as const, key: "heading-favourites", title: "Favourites" }, item];
+    if (headed && !deck.favourite && shown[at - 1]?.favourite) return [{ kind: "heading" as const, key: "heading-others", title: "Other decks" }, item];
+    return [item];
   });
 }
 
@@ -117,7 +134,7 @@ export function deckListHasFanMade(decks: readonly ListedDeck[], facts: HeroFact
 }
 
 export function deckListFiltered(filter: DeckListFilter): boolean {
-  return filter.query.trim().length > 0 || filter.status !== "all" || filter.source !== "any" || filter.sphere !== null || deckFilterCount(filter) > 0;
+  return filter.query.trim().length > 0 || filter.favourites || filter.status !== "all" || filter.source !== "any" || filter.sphere !== null || deckFilterCount(filter) > 0;
 }
 
 // Cards: the hero pictures above each deck. List: one compact row per deck. Kept while the app is open.

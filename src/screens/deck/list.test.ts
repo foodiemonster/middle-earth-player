@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { deckFilterCount, deckListFiltered, deckListHasFanMade, deckListSpheres, deckListThreats, deckListTraits, emptyDeckListFilter, filterDecks, deckListLayout, getDeckListView, setDeckListView } from "./list.ts";
+import { deckFilterCount, deckListFiltered, deckListGroups, deckListHasFanMade, deckListSpheres, deckListThreats, deckListTraits, emptyDeckListFilter, filterDecks, deckListLayout, getDeckListView, setDeckListView } from "./list.ts";
 
 const heroes = new Map([
   ["sam", { name: "Sam Gamgee", sphereCode: "leadership", sphereName: "Leadership" }],
@@ -31,6 +31,13 @@ describe("filterDecks", () => {
     expect(filterDecks(decks, { ...emptyDeckListFilter, status: "unready" }, heroes, ready).map((deck) => deck.id)).toEqual(["b", "c"]);
     expect(filterDecks(decks, { ...emptyDeckListFilter, sphere: "spirit" }, heroes, ready).map((deck) => deck.id)).toEqual(["b"]);
     expect(deckListFiltered({ ...emptyDeckListFilter, sphere: "spirit" })).toBe(true);
+  });
+  it("keeps only the starred decks under Favourites, with the other filters", () => {
+    const starred = decks.map((deck) => ({ ...deck, favourite: deck.id !== "a" }));
+    expect(filterDecks(starred, { ...emptyDeckListFilter, favourites: true }, heroes, ready).map((deck) => deck.id)).toEqual(["b", "c"]);
+    expect(filterDecks(starred, { ...emptyDeckListFilter, favourites: true, query: "wiz" }, heroes, ready).map((deck) => deck.id)).toEqual(["b"]);
+    expect(filterDecks(decks, { ...emptyDeckListFilter, favourites: true }, heroes, ready)).toEqual([]);
+    expect(deckListFiltered({ ...emptyDeckListFilter, favourites: true })).toBe(true);
   });
 });
 
@@ -131,5 +138,19 @@ describe("the source filter", () => {
     vi.stubEnv("EXPO_PUBLIC_WEBAPP", "");
     expect(deckListHasFanMade(list, facts)).toBe(false);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("deckListGroups", () => {
+  const titles = (shown: { id: string; favourite?: boolean }[]) => deckListGroups(shown).map((item) => (item.kind === "heading" ? item.title : item.deck.id));
+
+  it("heads the favourites and the other decks while both show", () => {
+    expect(titles([{ id: "a", favourite: true }, { id: "b", favourite: true }, { id: "c" }, { id: "d", favourite: false }])).toEqual(["Favourites", "a", "b", "Other decks", "c", "d"]);
+  });
+
+  it("has no heading with one group only", () => {
+    expect(titles([{ id: "a" }, { id: "b" }])).toEqual(["a", "b"]);
+    expect(titles([{ id: "a", favourite: true }])).toEqual(["a"]);
+    expect(titles([])).toEqual([]);
   });
 });

@@ -4,12 +4,14 @@ import { ScrollView, View } from "react-native";
 import { SearchField, Segmented, SphereMark, ToggleChip, markedSphere, sphereWord } from "../kit/chrome";
 import { FilterButton } from "../pool/sheet-parts";
 import { DeckFilterSheet } from "./filter-sheet";
+import { StarGlyph } from "./favourite";
 import { deckFilterCount, deckListFiltered, setDeckListView, useDeckListView, type DeckListFilter, type DeckListSource, type DeckListStatus } from "./list";
 import { Text } from "../../ui/text";
 import { useUiScale } from "../../ui/ui-scale";
 
 // The deck list's search, Filter (the sheet of starting threat, hero trait and Applied only), Cards / List switch and filter chips,
-// shared by the Decks tab and the briefing's deck picker.
+// shared by the Decks tab and the briefing's deck picker. Favourites leads the chips, always there, so no chip moves when the first
+// deck is starred or the last one unstarred.
 
 const VIEWS = ["Cards", "List"] as const;
 const STATUSES: { key: DeckListStatus; label: string }[] = [
@@ -23,10 +25,11 @@ const SOURCES: { key: Exclude<DeckListSource, "any">; label: string }[] = [
   { key: "fan-made", label: "With fan-made" },
 ];
 
-// A filter chip: a capsule, tinted when on. A sphere chip carries the sphere's icon.
-function FilterChip({ label, selected, onPress, sphere, testID }: { label: string; selected: boolean; onPress: () => void; sphere?: string; testID: string }) {
+// A filter chip: a capsule, tinted when on. A sphere chip carries the sphere's icon, Favourites the star.
+function FilterChip({ label, selected, onPress, sphere, star, testID }: { label: string; selected: boolean; onPress: () => void; sphere?: string; star?: boolean; testID: string }) {
   const mark = sphere ? markedSphere(sphere) : null;
-  return <ToggleChip testID={testID} label={label} selected={selected} onPress={onPress} leading={mark ? <SphereMark sphere={mark} size={12} /> : null} />;
+  const leading = mark ? <SphereMark sphere={mark} size={12} /> : star ? <StarGlyph on={selected} size={13} /> : null;
+  return <ToggleChip testID={testID} label={label} selected={selected} onPress={onPress} leading={leading} />;
 }
 
 export function DeckListBar({
@@ -64,6 +67,7 @@ export function DeckListBar({
         <Segmented options={VIEWS} value={view} onChange={setDeckListView} testIDPrefix={`${testIDPrefix}-view`} accessibilityLabel="Deck view" />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="-mx-6 mt-2 grow-0" contentContainerClassName="gap-1.5 px-6">
+        <FilterChip testID={`${testIDPrefix}-favourites`} label="Favourites" star selected={filter.favourites} onPress={() => onFilter({ ...filter, favourites: !filter.favourites })} />
         {STATUSES.map((status) => (
           <FilterChip
             key={status.key}
