@@ -1,0 +1,251 @@
+// Rules: rr.damage, rr.cancel, rr.forced, rr.shadow-effects, rr.immune, hrd.current-quest, rr.step-6-4-2 (data/rules/entries.json); ledger lines of The Battle for the Beacon (data/printed/oaths-of-the-rohirrim.json).
+import { describe, expect } from "vitest";
+
+import type { Effect } from "../../../catalog/boundary.ts";
+import { flagged, type ScenarioState } from "../../../rules/core/state.ts";
+import type { PlayerIntent } from "../../../rules/engine/reduce.ts";
+import { lineSpec } from "../../../../test/harness/line-spec.ts";
+import { sendUnledgered } from "../../../../test/harness/player-table.ts";
+import { codesIn, drive, fight, finish, idOf, legalIntents, legalTargets, opened, opening, resolveRecords, revealFromTop, run, send, type Layout, type Run, type ScenePhase } from "../../../../test/harness/scene-kit.ts";
+import { atQuestChoice, BEACON, damageOf, faceOf, players, progressOf, QUEST, STAGE_2, table, trigger } from "./kit.ts";
+
+// Moments of The Battle for the Beacon that a spec row cannot hold: the Beacon's hit points for one, two and three players and the loss that waits for the Response, the side quest's cancel and its flips, the control of the beacon after each flip, a real cancel, the
+// mark of Surprise Attack and the limits of Narrow Stair (rounds.test.ts holds the rounds, the seats and the advances). The stand-in heroes have 2 Willpower, 2 Attack, 2 Defense and 6 hit points; every seat starts at threat 28. The Beacon has 2 plus 3 hit points for each player.
+describe("300059:A:2 Erelas Beacon: hit points and the loss", () => {
+  lineSpec("300059:A:2", "the hit points are 2 plus 3 for each player: the players lose at 5 damage alone, at 8 with two and at 11 with three, and not one point before", (effects) => {
+    for (const count of [1, 2, 3] as const) {
+      const hitPoints = 2 + 3 * count;
+      const made = table({ seats: count === 1 ? 1 : 2, phase: "Encounter", staging: [{ code: BEACON, damage: hitPoints - 2 }, QUEST] }, effects);
+      const state = count === 3 ? players(made.state, 3) : made.state;
+      const short = run(made, state, { verb: "DamageBeacon", amount: 1 });
+      expect(short.lost, `${count} players, ${hitPoints - 1} of ${hitPoints}`).toBeFalsy();
+      expect(run(made, short, { verb: "DamageBeacon", amount: 1 }).lost, `${count} players, ${hitPoints} of ${hitPoints}`).toBe(true);
+    }
+  });
+
+  lineSpec("300059:A:2", "the loss waits for the Responses to the damage: a cancel that brings it under the hit points is no loss, one that leaves it at them is, and so is no cancel", (effects) => {
+    const hit = () => {
+      const made = table({ phase: "Encounter", staging: [{ code: BEACON, damage: 3 }, { code: QUEST, upgraded: true, progress: 3 }] }, effects);
+      const after = run(made, opened(made).state, { verb: "DamageBeacon", amount: 2 });
+      return { made, after };
+    };
+    const { made, after } = hit();
+    expect(after.lost, "the damage that reaches the hit points waits for the Response").toBeFalsy();
+    const cancel = (amount: string): Run => {
+      const offered = hit();
+      const intent = trigger(offered.after, offered.made.ctx, "300070:response:1");
+      expect(intent, "the Response is offered").toBeDefined();
+      return finish(send(send({ state: offered.after, steps: [] }, intent as PlayerIntent, offered.made.ctx), { type: "Choose", optionId: amount }, offered.made.ctx), offered.made.ctx);
+    };
+    expect(cancel("2").state.lost, "2 canceled: 3 of 5").toBeFalsy();
+    expect(damageOf(cancel("2").state)).toBe(3);
+    expect(cancel("1").state.lost, "1 canceled: 4 of 5").toBeFalsy();
+    expect(damageOf(cancel("1").state)).toBe(4);
+    expect(finish(send({ state: after, steps: [] }, { type: "Pass" }, made.ctx), made.ctx).state.lost, "no cancel: 5 of 5").toBe(true);
+  });
+});
+
+describe("300070:B:3 Defend the Beacon: the cancel Response", () => {
+  const offered = (effects: readonly Effect[], layout: Partial<Layout>, damage: number) => {
+    const made = table({ phase: "Encounter", staging: [{ code: BEACON, damage: 1 }, { code: QUEST, upgraded: true, progress: 2 }], ...layout }, effects);
+    const after = run(made, opened(made).state, { verb: "DamageBeacon", amount: damage });
+    return { made, after, intent: trigger(after, made.ctx, "300070:response:1") };
+  };
+
+  lineSpec("300070:B:3", "the Response is optional and the player chooses the amount, from 1 up to the lesser of the progress and the damage just dealt", (effects) => {
+    const { made, after, intent } = offered(effects, {}, 3);
+    expect(intent, "the Response is offered to the damage").toBeDefined();
+    const asked = send({ state: after, steps: [] }, intent as PlayerIntent, made.ctx);
+    expect(asked.state.window?.kind === "choose" ? asked.state.window.options : null, "the progress is 2, the damage 3").toEqual(["1", "2"]);
+    const one = finish(send(asked, { type: "Choose", optionId: "1" }, made.ctx), made.ctx).state;
+    expect([progressOf(one), damageOf(one), faceOf(one)]).toEqual([1, 3, "B"]);
+    // Pass leaves the damage where it was, and the progress.
+    const passed = finish(send({ state: after, steps: [] }, { type: "Pass" }, made.ctx), made.ctx).state;
+    expect([progressOf(passed), damageOf(passed)]).toEqual([2, 4]);
+  });
+
+  lineSpec("300070:B:3", "the amount is limited by the damage just dealt: 1 damage with 2 progress offers 1 only", (effects) => {
+    const { made, after, intent } = offered(effects, {}, 1);
+    expect(intent).toBeDefined();
+    // One amount only: no question is asked, 1 progress comes off and 1 damage is canceled (the damage was 1, so none is left from this hit).
+    const done = finish(send({ state: after, steps: [] }, intent as PlayerIntent, made.ctx), made.ctx).state;
+    expect(done.window?.kind).not.toBe("choose");
+    expect([progressOf(done), damageOf(done)]).toEqual([1, 1]);
+  });
+
+  lineSpec("300070:B:3", "with 0 progress, or with Reclaim the Beacon showing, the Response is not offered", (effects) => {
+    expect(offered(effects, { staging: [{ code: BEACON }, { code: QUEST, upgraded: true, progress: 0 }] }, 1).intent, "no progress").toBeUndefined();
+    const reclaim = offered(effects, { staging: [{ code: BEACON }, { code: QUEST, progress: 2 }] }, 1);
+    expect(reclaim.intent, "Reclaim the Beacon shows").toBeUndefined();
+    expect(damageOf(reclaim.after)).toBe(1);
+    // The control check below: the Response is offered when Defend the Beacon shows, so the test fails without the records.
+    expect(offered(effects, {}, 1).intent).toBeDefined();
+  });
+
+  lineSpec("300070:B:3", "removing all the progress flips the side quest to Reclaim the Beacon: the Dunlendings control the beacon again", (effects) => {
+    const { made, after, intent } = offered(effects, {}, 2);
+    expect(flagged(after, "table", "playersControlBeacon")).toBe(true);
+    expect(intent).toBeDefined();
+    const done = finish(send(send({ state: after, steps: [] }, intent as PlayerIntent, made.ctx), { type: "Choose", optionId: "2" }, made.ctx), made.ctx).state;
+    expect([progressOf(done), faceOf(done), damageOf(done)]).toEqual([0, "A", 1]);
+    expect([flagged(done, "table", "dunlendingsControlBeacon"), flagged(done, "table", "playersControlBeacon")]).toEqual([true, false]);
+  });
+});
+
+describe("300070 Reclaim the Beacon and Defend the Beacon: control, the cap and the flips", () => {
+  const control = (state: ScenarioState): [boolean, boolean] => [flagged(state, "table", "dunlendingsControlBeacon"), flagged(state, "table", "playersControlBeacon")];
+
+  lineSpec("300070:A:1", "the Dunlendings control the beacon while Reclaim the Beacon shows, the players while Defend the Beacon does", (effects) => {
+    const reclaim = table({ staging: [BEACON, QUEST] }, effects);
+    expect(control(reclaim.state)).toEqual([true, false]);
+    const defend = table({ staging: [BEACON, { code: QUEST, upgraded: true }] }, effects);
+    expect(control(defend.state)).toEqual([false, true]);
+  });
+
+  lineSpec("300070:A:2", "Reclaim the Beacon takes no more than X progress and flips at X keeping it: the players control the beacon after the flip", (effects) => {
+    for (const [seats, ceiling] of [[1, 3], [2, 4]] as const) {
+      const made = table({ seats, phase: "Encounter", staging: [BEACON, { code: QUEST, progress: 1 }] }, effects);
+      const after = run(made, made.state, { verb: "BeaconQuest", action: "placeProgress", amount: 9 });
+      expect([progressOf(after), faceOf(after)], `${seats} players`).toEqual([ceiling, "B"]);
+      expect(control(after), `${seats} players: the flip hands the beacon over`).toEqual([false, true]);
+    }
+  });
+
+  lineSpec("300070:B:2", "Defend the Beacon takes no more than X progress and stays as it is at X; the quest phase places the progress of the committed characters on it and no more than X", (effects) => {
+    const made = table({ phase: "Planning", stage: STAGE_2, timeCounters: 3, staging: [BEACON, { code: QUEST, upgraded: true, progress: 1 }], deck: ["f0", "f0", "f0"] }, effects);
+    const choice = atQuestChoice(made);
+    const sideQuest = idOf(choice.state, QUEST);
+    expect(choice.state.window?.kind === "choose" ? choice.state.window.options : []).toContain(sideQuest);
+    let quest = finish(send(choice, { type: "Choose", optionId: sideQuest }, made.ctx), made.ctx);
+    quest = send(send(quest, { type: "Commit", cardIds: [idOf(quest.state, "dh1"), idOf(quest.state, "dh2")] }, made.ctx), { type: "Pass" }, made.ctx);
+    for (let guard = 0; guard < 12 && quest.state.phase === "Quest"; guard += 1) {
+      const pass = legalIntents(quest.state, made.ctx).find((intent) => intent.type === "Pass");
+      if (!pass) break;
+      quest = send(quest, pass as PlayerIntent, made.ctx);
+    }
+    // 4 Willpower with no threat in the staging area: the side quest holds 1 and takes 2 more, X being 3; the stage itself takes none.
+    expect([progressOf(quest.state), faceOf(quest.state)]).toEqual([3, "B"]);
+  });
+
+  lineSpec("300070:B:1", "while Defend the Beacon shows shadow cards are immune to player card effects: the table holds the flag the engine reads for it, and not while Reclaim the Beacon shows", (effects) => {
+    const defend = table({ staging: [BEACON, { code: QUEST, upgraded: true }] }, effects);
+    expect(flagged(defend.state, "table", "shadowCardsImmune")).toBe(true);
+    expect(flagged(table({ staging: [BEACON, QUEST] }, effects).state, "table", "shadowCardsImmune")).toBe(false);
+  });
+});
+
+describe("300064:A:1 Rocky Slope: a canceled encounter card effect", () => {
+  const EOWYN = "01007";
+  const TEST_OF_WILL = "01050";
+  lineSpec("300064:A:1", "A Test of Will cancels the When Revealed effect of a card just revealed: Rocky Slope deals 1 damage to the beacon, and no other damage is dealt", (effects) => {
+    const made = table({ phase: "Encounter", hand: [TEST_OF_WILL], heroes: [{ code: EOWYN, resources: 2 }], staging: ["300064", BEACON, QUEST], engaged: ["f3"], deck: ["f0"] }, effects, [TEST_OF_WILL, EOWYN]);
+    const revealed = revealFromTop(made.state, made.ctx, "300069", []).state;
+    const intent = legalIntents(revealed, made.ctx).find((offered) => offered.type === "Trigger" && revealed.cards[offered.cardId]?.code === TEST_OF_WILL);
+    expect(intent, "A Test of Will is offered").toBeDefined();
+    const canceled = sendUnledgered({ state: revealed, steps: [] }, { ...(intent as Extract<PlayerIntent, { type: "Trigger" }>), payments: [{ heroId: idOf(revealed, EOWYN), amount: 1 }] } as PlayerIntent, made.ctx);
+    const done = finish(canceled, made.ctx).state;
+    expect(damageOf(done), "Rocky Slope hears the cancel").toBe(1);
+    expect(codesIn(done, "staging"), "the canceled effect returned no enemy").not.toContain("f3");
+    expect(done.cards[idOf(done, "f3")]?.zone, "the engaged enemy stayed").toBe("engaged");
+  });
+});
+
+describe("300037:A:2 Surprise Attack: the next enemy engaged", () => {
+  // Wild Ravager (engagement cost 50, no Archery, no Forced effect on engaging) is engaged by a player with threat 55.
+  const SCOUT = "300034";
+  const markedTable = (effects: readonly Effect[], layout: Layout) => {
+    const made = table({ phase: "Encounter", staging: [BEACON, { code: QUEST, upgraded: true }, ...(layout.staging ?? [])], ...layout, ...(layout.staging ? { staging: [BEACON, { code: QUEST, upgraded: true }, ...layout.staging] } : {}) }, effects);
+    return { made, state: resolveRecords(made.state, made.ctx, "300037", "whenRevealed").state };
+  };
+  const resumed = (made: ReturnType<typeof table>, state: ScenarioState): Run => opened(made, { ...state, ...opening(state.phase as ScenePhase) });
+  const marks = (state: ScenarioState, code: string): [boolean, boolean] => [flagged(state, idOf(state, code), "cannotTakeDamage"), flagged(state, idOf(state, code), "returnsAfterAttack")];
+
+  lineSpec("300037:A:2", "an enemy the player engages by an optional engagement is the one marked: it takes no damage and goes back after its attack, and the next enemy engaged is not marked", (effects) => {
+    const { made, state } = markedTable(effects, { staging: [SCOUT, "300035"], threat: [55, 28] });
+    const engaged = send(resumed(made, state), { type: "Engage", enemyId: idOf(state, SCOUT) } as PlayerIntent, made.ctx);
+    expect(marks(engaged.state, SCOUT)).toEqual([true, true]);
+    expect(flagged(engaged.state, "table", "nextEngagedMarked"), "the mark is spent").toBe(false);
+    // The engagement check of the phase engages the second enemy: it is not marked.
+    const second = drive(made, engaged, (s) => s.phase === "Combat" && s.cards[idOf(s, "300035")]?.zone === "engaged");
+    expect(second.state.cards[idOf(second.state, "300035")]?.zone).toBe("engaged");
+    expect(marks(second.state, "300035"), "the second enemy is not marked").toEqual([false, false]);
+  });
+
+  lineSpec("300037:A:2", "an enemy a card effect engages is the one marked too (Wild Ravager's Forced effect), not only an engagement the player or the check makes", (effects) => {
+    const { made, state } = markedTable(effects, { staging: ["300034"], threat: [55, 28] });
+    const after = run(made, state, { verb: "EngageRandomPlayer" }, { sourceId: idOf(state, "300034") });
+    expect(after.cards[idOf(after, "300034")]?.zone).toBe("engaged");
+    expect(marks(after, "300034")).toEqual([true, true]);
+  });
+
+  lineSpec("300037:A:2", "the enemy is marked until the end of the round: its attack is made first and it goes back to the staging area", (effects) => {
+    const { made, state } = markedTable(effects, { staging: [SCOUT], threat: [55, 28] });
+    let current = drive(made, resumed(made, state), (s) => s.phase === "Combat" && s.cards[idOf(s, SCOUT)]?.zone === "engaged");
+    expect(marks(current.state, SCOUT), "engaged by the engagement check").toEqual([true, true]);
+    current = fight(made, current, (s) => s.cards[idOf(s, SCOUT)]?.zone === "staging");
+    expect(current.state.cards[idOf(current.state, "dh1")]?.damage, "the attack was made first, undefended").toBe(3);
+    // The two effects last until the end of the round: the engine clears a modifier of that duration when the round ends (the lapse below shows it for the mark).
+    const held = current.state.modifiers.filter((modifier) => modifier.instanceId === idOf(current.state, SCOUT) && modifier.stat === "cannotTakeDamage");
+    expect(held.map((modifier) => modifier.until)).toEqual(["endOfRound"]);
+    expect(current.state.cards[idOf(current.state, SCOUT)]?.damage ?? 0).toBe(0);
+  });
+
+  lineSpec("300037:A:2", "the mark lapses unused at the end of the round: an enemy engaged in the next round is not marked", (effects) => {
+    const { made, state } = markedTable(effects, { phase: "Combat", staging: ["300035"] });
+    expect(flagged(state, "table", "nextEngagedMarked")).toBe(true);
+    const next = drive(made, resumed(made, state), (s) => s.round > state.round);
+    expect(flagged(next.state, "table", "nextEngagedMarked"), "no mark left").toBe(false);
+  });
+});
+
+describe("300066 Narrow Stair: the limits of each player in each phase", () => {
+  const STAIR = "300066";
+  const attackTable = (effects: readonly Effect[]) => table({ seats: 2, phase: "PlayerAttacks", staging: [STAIR, BEACON, { code: QUEST, upgraded: true }], engaged: ["f3", "300035", { code: "300033", seat: 1 }] }, effects);
+  const declare = (state: ScenarioState, attackers: readonly string[], enemy: string): PlayerIntent => ({ type: "DeclareAttackers", enemyId: idOf(state, enemy), attackerIds: attackers.map((code) => idOf(state, code)) }) as PlayerIntent;
+
+  lineSpec("300066:A:1", "a player declares 1 attacker and 1 attack in the phase: a second attack, even with another character, is refused, and the other player still has his own", (effects) => {
+    const made = attackTable(effects);
+    const first = send(opened(made), declare(made.state, ["dh1"], "f3"), made.ctx);
+    const after = fight(made, first, (s) => s.window?.kind === "playerAttack");
+    expect(after.state.window?.kind).toBe("playerAttack");
+    expect(() => send(after, declare(after.state, ["dh2"], "300035"), made.ctx), "a second attack").toThrow(/Narrow Stair/);
+    const declined = send(after, { type: "DeclineAttack" } as PlayerIntent, made.ctx);
+    expect(declined.state.activeSeat, "the other player's turn").toBe(1);
+    expect(() => send(declined, declare(declined.state, ["dh3"], "300033"), made.ctx), "the other player's first attack").not.toThrow();
+  });
+
+  lineSpec("300066:A:1", "two characters cannot attack one enemy together while Narrow Stair is in play", (effects) => {
+    const made = attackTable(effects);
+    expect(() => send(opened(made), declare(made.state, ["dh1", "dh2"], "f3"), made.ctx)).toThrow(/more than 1 character|Narrow Stair/);
+    expect(() => send(opened(made), declare(made.state, ["dh1"], "f3"), made.ctx)).not.toThrow();
+  });
+
+  lineSpec("300066:A:2", "while Narrow Stair is the active location each player defends 1 attack in the phase, the rest are undefended; a second player defends his own", (effects) => {
+    const made = table({ seats: 2, phase: "Combat", active: STAIR, staging: [BEACON, { code: QUEST, upgraded: true }], engaged: ["f3", "300035", { code: "300033", seat: 1 }] }, effects);
+    let current = drive(made, opened(made), (s) => s.window?.kind === "defense");
+    const defenders = (): readonly string[] => legalTargets(current.state, { type: "DeclareDefender" }, made.ctx);
+    expect(defenders().length, "the first attack can be defended").toBeGreaterThan(0);
+    current = send(current, { type: "DeclareDefender", defenderId: defenders()[0] ?? "" } as PlayerIntent, made.ctx);
+    current = drive(made, current, (s) => s.window?.kind === "defense");
+    expect(current.state.window?.kind).toBe("defense");
+    expect(defenders(), "the second attack of the same player is undefended").toEqual([]);
+    expect(legalIntents(current.state, made.ctx).some((intent) => intent.type === "Undefended")).toBe(true);
+    current = send(current, { type: "Undefended", heroId: idOf(current.state, "dh1") } as PlayerIntent, made.ctx);
+    current = drive(made, current, (s) => s.window?.kind === "defense");
+    expect(defenders(), "the second player's own first attack is defended").toEqual([idOf(current.state, "dh3")]);
+  });
+
+  lineSpec("300066:A:2", "with Narrow Stair in the staging area, not active, the second attack is defended too", (effects) => {
+    const made = table({ phase: "Combat", staging: [STAIR, BEACON, { code: QUEST, upgraded: true }], engaged: ["f3", "300035"] }, effects);
+    let current = drive(made, opened(made), (s) => s.window?.kind === "defense");
+    current = send(current, { type: "DeclareDefender", defenderId: legalTargets(current.state, { type: "DeclareDefender" }, made.ctx)[0] ?? "" } as PlayerIntent, made.ctx);
+    current = drive(made, current, (s) => s.window?.kind === "defense");
+    expect(legalTargets(current.state, { type: "DeclareDefender" }, made.ctx).length).toBeGreaterThan(0);
+    // The flag is what holds the limit: with Narrow Stair active the same moment offers no defender (the check above would fail without its records).
+    const active = table({ phase: "Combat", active: STAIR, staging: [BEACON, { code: QUEST, upgraded: true }], engaged: ["f3", "300035"] }, effects);
+    let second = drive(active, opened(active), (s) => s.window?.kind === "defense");
+    second = send(second, { type: "DeclareDefender", defenderId: legalTargets(second.state, { type: "DeclareDefender" }, active.ctx)[0] ?? "" } as PlayerIntent, active.ctx);
+    second = drive(active, second, (s) => s.window?.kind === "defense");
+    expect(legalTargets(second.state, { type: "DeclareDefender" }, active.ctx)).toEqual([]);
+  });
+});

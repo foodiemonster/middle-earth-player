@@ -39,7 +39,8 @@ describe("every scenario's Encounter sets", () => {
     for (const id of campaignIds()) {
       for (const scenarioId of campaignOf(id)?.scenarios ?? []) {
         const scenario = scenarioOf(scenarioId);
-        if (!scenario) continue;
+        // The Encounter cards view is official only: the group rows hold none of a fan-made scenario's cards.
+        if (!scenario || scenario.origin !== undefined) continue;
         const codes = dealtCodes(scenario);
         // The briefing names a numbered packet by its printed set (printedSetName).
         const listed = new Set(scenario.encounterSets.map((set) => set.name));

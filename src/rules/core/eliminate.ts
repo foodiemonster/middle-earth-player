@@ -5,6 +5,7 @@ import { GOLLUM, SMEAGOL, isGollum } from "../families/gollum/index.ts";
 import { DIRE_ELIMINATION_LEVEL } from "../families/black-gate/dire.ts";
 import { heroWaiting } from "../families/deck/hero.ts";
 import { seatThreat } from "../families/play/hooks.ts";
+import { mountDetached } from "../families/eorl/mount-held.ts";
 import { discardArea } from "../families/breaking/areas.ts";
 import { discardIsolated } from "../families/breaking/barrow.ts";
 import type { ReduceContext } from "../interpret/interpret.ts";
@@ -68,6 +69,8 @@ export function clearEliminated(state: ScenarioState, cards: ReadonlyMap<string,
       if (gameReads(next, ctx, '"trigger":"returnedToStaging"')) next = queueEvent(next, { trigger: "returnedToStaging", seat: index, cardId: enemyId });
     }
     if (smeagol && heir != null) next = moveCard(next, smeagol.id, { zone: "play", seat: heir });
+    // A Mount objective stays in play while Stolen Steeds is (300071:A:1): the one call into the eorl family. It is read before any card moves, so a Mount listed before its hero is no different from one listed after it.
+    for (const card of controlled) next = mountDetached(next, card.id, ctx) ?? next;
     for (const card of controlled) {
       const current = next.cards[card.id];
       if (!current || current.controller !== index) continue;

@@ -43,6 +43,7 @@ import { frameTitle } from "./frame-title.ts";
 import { pictureKey } from "../canvas/picture-key.ts";
 import { STEP_WORDS } from "../phases/rail.ts";
 import { travelRefusals } from "./travel-refusals.ts";
+import { mountLossWords, noVastWarning } from "../readouts/eorl/mounts.ts";
 import { immuneRefusals } from "./immune-refusals.ts";
 import { armiesOptionLabel } from "../words/scenarios/the-hobbit/armies.ts";
 import { DEFENDERS_FRAME } from "../../rules/families/defense/defenders.ts";
@@ -59,8 +60,10 @@ import { chooseEnemyNote, hideCommitNote, hideNoneCaution, hideNumbers, lookNote
 import { orcsLabel } from "./orcs-label.ts";
 import { gainedSentence } from "./gained-line.ts";
 import { captiveLabel, cardLabel, copyLabel, has, option, ownerTag, seatedLabel, stagedAllyLabel, statOf, statsOf, step, tiedLabel } from "./sheet-parts.ts";
+import { lootLabel } from "../readouts/eorl/loot-rows.ts";
 import { sackStat } from "./sack-rows.ts";
 import { nightActionNote } from "../words/scenarios/night.ts";
+import { cancelAmountRow, cancelOfferCaution } from "../readouts/eorl/beacon-sheets.ts";
 import { framsburgActionCaution, framsburgActionNote } from "../words/scenarios/framsburg.ts";
 import { gundabadOptionLabel } from "../words/scenarios/gundabad.ts";
 import { captureRow } from "./capture-sheets.ts";
@@ -94,7 +97,7 @@ export function triggerOptions(game: ScenarioState, ctx: ReduceContext, legal: r
     const effect = effectById(ctx, intent.effectId);
     const card = game.cards[intent.cardId];
     if (!effect || !card) continue;
-    const caution = framsburgActionCaution(game, effect);
+    const caution = framsburgActionCaution(game, effect) ?? cancelOfferCaution(game, effect);
     const capture = captureRow(game, ctx, names.card, intent.cardId);
     options.push({
       id: `${intent.cardId}|${intent.effectId}`,
@@ -146,7 +149,7 @@ export function sheetFor(game: ScenarioState, ctx: ReduceContext, legal: readonl
   if (game.lost) {
     // The Defeat note names a seat whose last hero was destroyed, from the heroes the table kept (`destroyedHeroes`).
     const cause = destroyed ? allHeroesDestroyed(game, destroyed, (id) => ctx.cards.get(game.cards[id]?.code ?? "")?.type === "hero") : undefined;
-    return { kind: "outcome", key: "lost", result: "lost", step: "Scenario", title: "Defeat", note: comparisonLossNote(game) ?? defeatSentence(game, cause), action: "Continue" };
+    return { kind: "outcome", key: "lost", result: "lost", step: "Scenario", title: "Defeat", note: comparisonLossNote(game) ?? mountLossWords(game, ctx, names.card) ?? defeatSentence(game, cause), action: "Continue" };
   }
   if (game.stageCleared) return wonSheet(game);
   // A Sailing test being asked: the first player's commit, then one shift-or-keep for each success symbol (sea-sheets.ts).
@@ -356,7 +359,7 @@ export function sheetFor(game: ScenarioState, ctx: ReduceContext, legal: readonl
           const sea = wait?.kind === "target" ? (seaOptionLabel(wait.item.instruction, id, game, ctx.cards) ?? grappleOptionLabel(wait.item.instruction, id) ?? wilderlandOptionLabel(wait.item.instruction, id, words) ?? unchartedOptionLabel(wait.item.instruction, id, game, words) ?? islandOptionLabel(wait.item.instruction, id, game, words, ctx.cards) ?? gundabadOptionLabel(wait.item.instruction, id, game, ctx, words) ?? (isBoonCode(wait.item.instruction, id) ? words.code(id) : null) ?? armiesOptionLabel(wait.item.instruction, id, game, ctx, words)) : null;
           // Copies of one card in different zones are told apart by where each one is.
           // A pick that puts damage on a location or a character, or takes it off a location: the damage it would stand at, as a mark, with a caution when it burns the location or loses the game.
-          const fire = wait?.kind === "target" ? (fireRow(wait.item.instruction, data?.queue[0]?.instruction, id, game, ctx, names, amountNow, source) ?? gundabadRow(wait.item.instruction, data?.queue[0]?.instruction, id, game, ctx, names.card(id)) ?? mordorRow(wait.item.instruction, id, window.options, game, ctx, names.card)) : null;
+          const fire = wait?.kind === "target" ? (fireRow(wait.item.instruction, data?.queue[0]?.instruction, id, game, ctx, names, amountNow, source) ?? (wait.item.instruction.verb === "ChooseAmount" ? cancelAmountRow(game, id, source) : null) ?? gundabadRow(wait.item.instruction, data?.queue[0]?.instruction, id, game, ctx, names.card(id)) ?? mordorRow(wait.item.instruction, id, window.options, game, ctx, names.card)) : null;
           // A Ship objective that is exhausted or attached to: whose it is when the options hold more than one player's, and the damage a card on it would deal.
           const ship = wait?.kind === "target" ? shipRow(wait.item.instruction, data?.queue[0]?.instruction, id, window.options, game, ctx, words) : null;
           const crown = wait?.kind === "target" ? crownRow(wait.item.instruction, id, game, names.card) : null;
@@ -365,7 +368,7 @@ export function sheetFor(game: ScenarioState, ctx: ReduceContext, legal: readonl
           const rowCaution = asked.cautions?.[id] ?? fire?.caution ?? ship?.caution ?? crown?.caution ?? kingsCaution;
           // A plain card row that shares its name with another row says what tells the copies apart (Mr. Underhill's two Black Riders).
           const plainLabel = card.label === names.card(id) ? (copyLabel(game, names, id, window.options) ?? card.label) : card.label;
-          const label = asked.rows?.[id]?.label ?? (game.cards[id] ? undefined : asked.labels?.[id]) ?? fire?.label ?? sea ?? ship?.label ?? crown?.label ?? captiveLabel(game, ctx, names, id, window.options) ?? stagedAllyLabel(game, ctx, names, id, window.options) ?? seatedLabel(game, ctx, names, id, window.options) ?? orcsLabel(game, names, id, window.options) ?? tiedLabel(game, ctx, names, id, window.options) ?? (collection ? collectionLabel(game, ctx, id, window.options, names) : outOfPlay || zoned ? outOfPlayLabel(game, id, words, game.cards[id] ? ownerTag(game, game.cards[id], window.options) : null) : plainLabel);
+          const label = asked.rows?.[id]?.label ?? (game.cards[id] ? undefined : asked.labels?.[id]) ?? fire?.label ?? sea ?? ship?.label ?? crown?.label ?? captiveLabel(game, ctx, names, id, window.options) ?? stagedAllyLabel(game, ctx, names, id, window.options) ?? lootLabel(game, names, id) ?? seatedLabel(game, ctx, names, id, window.options) ?? orcsLabel(game, names, id, window.options) ?? tiedLabel(game, ctx, names, id, window.options) ?? (collection ? collectionLabel(game, ctx, id, window.options, names) : outOfPlay || zoned ? outOfPlayLabel(game, id, words, game.cards[id] ? ownerTag(game, game.cards[id], window.options) : null) : plainLabel);
           // Another defender's pooled damage (Stand Together, families/defense/defenders.ts).
           const pooled = data?.effectId === DEFENDERS_FRAME ? extraDefender(game, ctx, id) : null;
           return { ...card, label, ...(asked.rows?.[id]?.detail ? { detail: asked.rows[id].detail } : {}), ...(wait?.kind === "target" && (isTreasureDraw(wait.item.instruction) || isBoonCode(wait.item.instruction, id)) ? { code: id } : {}), ...statsOf(game, ctx, id, asked.rowStats, willpower, eyes, tied), ...(pooled ?? {}), ...(fire ? { mark: fire.mark } : {}), ...(rowCaution ? { caution: rowCaution } : {}), intent: { type: "Choose", optionId: id } };
@@ -398,7 +401,8 @@ export function sheetFor(game: ScenarioState, ctx: ReduceContext, legal: readonl
       const activePoints = active ? questPointsOf(game, active, ctx.cards) : null;
       const waiting = area.staging.some((id) => isLocationId(game, id, ctx.cards));
       const blocked = targets.length === 0 && active != null && waiting;
-      const declineTax = travelTaxCaution(game, ctx, null, names);
+      const declineNoVast = has(legal, "DeclineTravel") ? noVastWarning(game, ctx, null, names.card) : null;
+      const declineTax = travelTaxCaution(game, ctx, null, names) ?? (declineNoVast ? `Tap again: ${declineNoVast}` : null);
       return {
         kind: "pick",
         key: `travel:${game.round}`,
@@ -428,9 +432,11 @@ export function sheetFor(game: ScenarioState, ctx: ReduceContext, legal: readonl
           const grapple = grappleTravel(game, ctx, id);
           // The Old Ford makes each enemy in the staging area attack when it becomes active (18016:A:3).
           const attacks = wilderlandTravel(game, ctx, id);
-          const label = [mapped?.lead, base.label, line, granted, caller?.words, grapple?.words, attacks?.words, mapped?.words].filter((part) => part != null && part !== "").join(" · ");
+          // The Rohan locations of The Horse Lord's Ire: the end of the travel phase with no vast active location costs the players (readouts/eorl/mounts.ts).
+          const noVast = noVastWarning(game, ctx, id, names.card);
+          const label = [mapped?.lead, base.label, line, granted, caller?.words, grapple?.words, attacks?.words, mapped?.words, noVast ? "no vast active location" : null].filter((part) => part != null && part !== "").join(" · ");
           // A rule that charges for leaving where the players are (Streets of Umbar, 12160:A:1) is said before the confirm sends.
-          const caution = caller?.caution ?? grapple?.caution ?? attacks?.caution ?? mapped?.caution ?? travelTaxCaution(game, ctx, id, names);
+          const caution = caller?.caution ?? grapple?.caution ?? attacks?.caution ?? mapped?.caution ?? travelTaxCaution(game, ctx, id, names) ?? (noVast ? `Tap again: ${noVast}` : null);
           return { ...base, label, stats, ...(caution ? { caution } : {}), ...(mapped ? { place: mapped.place } : {}), intent: { type: "Travel", locationId: id } };
         }),
         ...(unavailable.length > 0 ? { unavailable } : {}),

@@ -1,5 +1,6 @@
 import { parse as parseJsonc } from "jsonc-parser";
 
+import { mergeDecks } from "./merge-decks.ts";
 import type { Card } from "../../../src/catalog/card-facts.ts";
 import {
   parseAnyScenarioData,
@@ -60,7 +61,7 @@ function isHero(cards: ReadonlyMap<string, Card>, code: string): boolean {
 
 export function buildScenarios(raw: RawData, cards: readonly Card[], overrides: Overrides, rules: readonly RuleEntry[], campaignDefs: readonly CampaignDef[] = CAMPAIGNS): ScenarioResult {
   const problems: string[] = [];
-  const decks = (parseJsonc(raw.dragnRaw.preBuiltDecks) as { preBuiltDecks: Record<string, Deck> }).preBuiltDecks;
+  const decks = mergeDecks<Deck>([raw.dragnRaw.preBuiltDecks, ...raw.dragnRaw.alepDecks].map((text) => (parseJsonc(text) as { preBuiltDecks?: Record<string, Deck> }).preBuiltDecks ?? {}));
   const { byCode, byGuid, byPackNumber, bySlug } = indexCards(cards);
   const ruleById = new Map(rules.map((entry) => [entry.id, entry]));
   // The booklet's name for a set, as the cards print it (overrides.encounterSetAliases).
@@ -472,6 +473,7 @@ export function buildScenarios(raw: RawData, cards: readonly Card[], overrides: 
       parseAnyScenarioData({
         id,
         name: hob.Title,
+        ...(product.publisher !== undefined ? { origin: { publisher: product.publisher } } : {}),
         number: hob.Number,
         stages,
         encounterSets,

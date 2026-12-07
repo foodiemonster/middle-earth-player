@@ -1,3 +1,5 @@
+import type { PublisherId } from "../../src/catalog/publishers.ts";
+
 // The Hall of Beorn products (boxes) the pipeline builds cards or scenarios from, and what derives from them: the saga reprints, the
 // packs' campaigns. The campaigns that use them are in campaign-defs.ts.
 
@@ -15,6 +17,9 @@ const RETURN_REPRINT: ReprintDef = { set: "The Return of the King", pack: "TRotK
 export type ProductDef = {
   // The Hall of Beorn product / CardSet name.
   name: string;
+  // A fan-made product names its publisher's id (a key of FAN_MADE_PUBLISHERS, src/catalog/publishers.ts); the build writes it as `origin` on the box's cards and scenarios
+  // (normalize/origin.ts). Absent on an official product.
+  publisher?: PublisherId;
   // The RingsDB packs the box's cards are printed in: the Fellowship box is the MEC109 printing (TFotR), the others are RingsDB packs.
   packs: readonly string[];
   // The campaign whose generated effects file (src/effects/generated/<id>.ts) holds the box's cards: the Oath is in two
@@ -165,6 +170,9 @@ export const PRODUCTS: readonly ProductDef[] = [
   { name: "The Battle of Carn Dûm", packs: ["BoCD"], home: "angmar-awakened", load: "dragncards", easySheet: false, twinPack: null, ledgerKeywords: true },
   { name: "The Dread Realm", packs: ["TDR"], home: "angmar-awakened", load: "dragncards", easySheet: false, twinPack: null, ledgerKeywords: true },
   { name: AACE, packs: ["AACE"], home: "angmar-awakened", load: "dragncards", easySheet: false, twinPack: null, campaignExpansion: true, campaignCardRewards: true, ledgerKeywords: true },
+  // Oaths of the Rohirrim (A Long-extended Party, fan-made): Children of Eorl is the first box, three scenarios. Hall of Beorn's bulk exports hold none of its cards; the player cards are RingsDB's pack CoE and the
+  // encounter and quest cards come from the DragnCards `alep` set table (scripts/data/normalize/fan-made/alep-cards.ts). The cycle's Adventure Packs are added as they are built.
+  { name: "Children of Eorl", publisher: "alep", packs: ["CoE"], home: "oaths-of-the-rohirrim", load: "dragncards", easySheet: false, twinPack: null, ledgerKeywords: true },
 ];
 
 // Every saga box's reprint, once each, in campaign order.

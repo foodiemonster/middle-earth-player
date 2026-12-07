@@ -8,9 +8,9 @@ import type { Effect } from "../../../catalog/boundary.ts";
 import { flagged, updateCard, type ScenarioState } from "../../../rules/core/state.ts";
 import { settle } from "../../../rules/engine/machine.ts";
 import { stagingThreat } from "../../../rules/quest/quest.ts";
-import { codesIn, drive, engagedCodes, fight, fightEnemy, finish, idOf, legalIntents, opened, resolveRecords, revealFromTop, send, tableFromLayout, zoneOf, type Layout } from "../../../../test/harness/scene-kit.ts";
+import { codesIn, drive, engagedCodes, fight, fightEnemy, finish, hostCode, idOf, legalIntents, opened, resolveRecords, revealFromTop, send, tableFromLayout, zoneOf, type Layout } from "../../../../test/harness/scene-kit.ts";
 import { lineSpec } from "../../../../test/harness/line-spec.ts";
-import { pick } from "../../../../test/harness/pick.ts";
+import { inOrder, pick } from "../../../../test/harness/pick.ts";
 
 const SID = "celebrimbors-secret";
 const BELLACH = "08124";
@@ -34,16 +34,6 @@ const tableOf = (effects: readonly Effect[]) => (layout: Layout): Made => tableF
 const UNDER_TWO: Layout["under"] = [{ code: TOWER, to: SEARCH }, { code: PLAZA, to: SEARCH }];
 const HOST_MOULD = (to: string) => ({ code: MOULD, to, encounter: true as const });
 
-/** The options that the keys name, one key for each choice the effects open in turn (the last key again when the choices outnumber them). */
-const inOrder = (...keys: string[]) => {
-  let turn = 0;
-  return (state: ScenarioState): string => {
-    const key = keys[Math.min(turn, keys.length - 1)] ?? "";
-    turn += 1;
-    return pick(key)(state);
-  };
-};
-
 /** The refresh phase of a table whose stage has one time counter left runs to its end: the last counter goes, and each Scour effect in play is triggered. */
 function scourByTime(effects: readonly Effect[], layout: Layout, choose?: (state: ScenarioState) => string): { made: Made; state: ScenarioState } {
   const made = tableOf(effects)({ phase: "Refresh", stage: "08122", timeCounters: 1, ...layout });
@@ -51,10 +41,6 @@ function scourByTime(effects: readonly Effect[], layout: Layout, choose?: (state
 }
 const damageOn = (state: ScenarioState, code: string): number => state.cards[idOf(state, code)]?.damage ?? -1;
 const activeCode = (state: ScenarioState): string | undefined => (state.activeLocation ? state.cards[state.activeLocation]?.code : undefined);
-const hostCode = (state: ScenarioState, code: string): string | undefined => {
-  const host = state.cards[idOf(state, code)]?.host;
-  return host ? state.cards[host]?.code : undefined;
-};
 const stageCode = (state: ScenarioState): string | undefined => (state.questStage ? state.cards[state.questStage]?.code : undefined);
 const hurt = (amount: number) => (state: ScenarioState, made: { hero: string }): ScenarioState => updateCard(state, made.hero, { damage: amount });
 const heroDamage = (state: ScenarioState, ...codes: string[]): number => codes.reduce((sum, code) => sum + damageOn(state, code), 0);

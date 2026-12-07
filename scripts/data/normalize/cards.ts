@@ -11,6 +11,8 @@ import type { HobCard } from "../sources/hallofbeorn.ts";
 import { parseKeywordTokens } from "./keywords.ts";
 import type { RawData } from "./load-raw.ts";
 import { titleKey } from "./names.ts";
+import { alepCards } from "./fan-made/alep-cards.ts";
+import { assertFanMadeCoded, FAN_MADE_SETS } from "./fan-made/coded.ts";
 import { pairTwins, sameCard, twinSetsOf } from "./card-twins.ts";
 import { addBrowseCards, addDragnBacks, addNightmareCards, addProductCards, dragnOnlyCards, dragnRowOf, fillShipSets, fillSideQuestSets, foldTwoSided, productCodeOf, setName } from "./product-cards.ts";
 import type { Overrides } from "./overrides.ts";
@@ -264,10 +266,11 @@ export function buildCards(raw: RawData, overrides: Overrides): { cards: Card[];
   const hobCode = productCodeOf(overrides);
   const folded = foldTwoSided(raw.hob).cards;
   // A twin card whose Hall of Beorn RingsDbCardId is another card's takes the code RingsDB gives it (overrides.hobRingsDbCodes).
-  const hobCards = [...folded, ...dragnOnlyCards(raw, folded)].map((card) => {
+  const hobCards = [...folded, ...dragnOnlyCards(raw, folded), ...alepCards(raw)].map((card) => {
     const fixed = overrides.hobRingsDbCodes.find((rule) => rule.set === card.CardSet && rule.number === card.Number && (rule.title === undefined || rule.title === card.Title));
     return fixed ? { ...card, RingsDbCardId: fixed.code } : card;
   });
+  assertFanMadeCoded(hobCards, hobCode);
   const hobByCode = new Map<string, HobCard[]>();
   const hobByTitle = new Map<string, HobCard[]>();
   for (const card of hobCards) {
@@ -331,6 +334,8 @@ export function buildCards(raw: RawData, overrides: Overrides): { cards: Card[];
   const claimed = new Set<HobCard>();
 
   const dragnImageOf = (card: HobCard): string | null => {
+    // A fan-made card has no DragnCards picture address: its picture is the publisher's pinned file (printed/fan-made-pins.ts).
+    if (FAN_MADE_SETS.has(card.CardSet)) return null;
     const file = raw.dragn.get(card.OctgnGuid ?? "")?.imageUrl;
     return file ? `${raw.dragnImagePrefix}${file}` : null;
   };

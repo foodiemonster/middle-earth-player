@@ -120,6 +120,9 @@ import * as wainriders from "../scenarios/challenge-of-the-wainriders/game.ts";
 import * as mountains from "../scenarios/under-the-ash-mountains/game.ts";
 import * as nurn from "../scenarios/the-fortress-of-nurn/game.ts";
 import * as sorrow from "../scenarios/the-land-of-sorrow/game.ts";
+import * as erelas from "../scenarios/ambush-at-erelas/game.ts";
+import * as beacon from "../scenarios/the-battle-for-the-beacon/game.ts";
+import * as ire from "../scenarios/the-horse-lords-ire/game.ts";
 
 import type { PlayedGame } from "./game-kit.ts";
 
@@ -252,6 +255,9 @@ export const GOLDEN_REGISTRY: readonly GoldenEntry[] = [
   entry("under-the-ash-mountains", "Under the Ash Mountains", mountains.MOUNTAINS_GOLDENS, mountains.mountainsWorld, mountains.playGolden),
   entry("the-land-of-sorrow", "The Land of Sorrow", sorrow.SORROW_GOLDENS, sorrow.sorrowWorld, sorrow.playGolden),
   entry("the-fortress-of-nurn", "The Fortress of Nurn", nurn.NURN_GOLDENS, nurn.nurnWorld, nurn.playGolden),
+  entry("ambush-at-erelas", "Ambush at Erelas", erelas.ERELAS_GOLDENS, erelas.erelasWorld, erelas.playGolden),
+  entry("the-battle-for-the-beacon", "The Battle for the Beacon", beacon.BEACON_GOLDENS, beacon.beaconWorld, beacon.playGolden),
+  entry("the-horse-lords-ire", "The Horse Lord's Ire", ire.IRE_GOLDENS, ire.ireWorld, ire.playGolden),
   entry("the-massing-at-osgiliath", "The Massing at Osgiliath", osgiliath.OSGILIATH_GOLDENS, osgiliath.osgiliathWorld, osgiliath.playGolden),
   entry("the-battle-of-lake-town", "The Battle of Lake-town", town.TOWN_GOLDENS, town.townWorld, town.playGolden),
   entry("the-stone-of-erech", "The Stone of Erech", erech.ERECH_GOLDENS, erech.erechWorld, erech.playGolden),

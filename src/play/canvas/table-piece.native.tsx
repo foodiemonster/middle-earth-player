@@ -6,8 +6,10 @@ import { memo } from "react";
 
 import { Moving } from "../motion/card-motion.native.tsx";
 import { CardMarks, Glow, PickRing } from "./card-marks.native.tsx";
-import { Badges, BADGE_H, BandName, CardBody, type Fonts, HeldMark, NotAppliedMark, StackMark, SuccessMedallion, Tokens } from "./pieces.native.tsx";
+import { Badges, BADGE_H, BandChip, BandName, CardBody, COUNT_ROOM, type Fonts, HeldMark, NotAppliedMark, StackMark, SuccessMedallion, Tokens } from "./pieces.native.tsx";
 import { BLANK_WORD } from "../words/card-bars.ts";
+import { SURPRISE_MARK } from "../readouts/eorl/beacon-words.ts";
+import { ATTACKERS_PILL } from "../readouts/eorl/mounts-words.ts";
 import { CHAMPION_WORD } from "../words/scenarios/haradrim/umbar-table.ts";
 import { SHIELD_WORD } from "../words/scenarios/against-the-shadow/vale.ts";
 import { badgeReach, BlankMarkView, CombatPill, CurrentQuestMark, DelayedMark, DeterminedMarkView, EngagementMark, FireMarkView, FootCount, OptionMarkView, PlaceMarkView, SeatChipView, ShipLossView, StageMarks, UnderMarkView } from "./mark-pieces.native.tsx";
@@ -18,7 +20,7 @@ import { Pile } from "./pile-piece.native.tsx";
 import { type CardSlot, type Rect } from "../layout/layout.ts";
 import { shownBounds } from "../layout/hits.ts";
 import { progressInStrip, sphereRing } from "./table-canvas-views.ts";
-import { footStopOf, samePiece, wearsFootNumber, type BodyProps, type PieceProps } from "./table-piece.ts";
+import { footStopOf, samePiece, underLifted, type BodyProps, type PieceProps } from "./table-piece.ts";
 
 /**
  * The card itself (it turns when exhausted), with the glow of the open moment under it, and what is drawn upright on it: tokens, effects,
@@ -61,8 +63,10 @@ function drawFrame(p: PieceProps) {
   return <CardMarks slot={slot} tappable={card && p.tappable} picked={card ? p.picked : 0} dimmed={p.dimmed} beat={p.beat} t={p.t} s={p.s} veiled={p.veiledHand} />;
 }
 
-// The words a card wears in the foot pill column, not on its name at the top: Blank, Shield (the Morgul Bodyguard) and Champion (Escape from Umbar).
-const FOOT_WORDS: ReadonlySet<string> = new Set([BLANK_WORD, SHIELD_WORD, CHAMPION_WORD]);
+// The words a card wears in the foot pill column, not on its name at the top: Blank, Shield (the Morgul Bodyguard), Champion (Escape from Umbar) and Safe (the enemy Surprise Attack marked).
+// Orc Battalion's "Atk 1/3" (the attackers against the 3 it needs) is one too: its number changes, so the word is matched by its shape.
+const FOOT_WORDS: ReadonlySet<string> = new Set([BLANK_WORD, SHIELD_WORD, CHAMPION_WORD, SURPRISE_MARK]);
+const isFootWord = (word: string): boolean => FOOT_WORDS.has(word) || ATTACKERS_PILL.test(word);
 
 // The x where the pill a card wears at its foot ends (a committed character's Willpower pill, a defender's or attacker's combat pill), or null with none.
 function footEnd(info: NonNullable<PieceProps["info"]>, rect: Rect, visible: number, resources: number, fonts: Fonts, s: number): number | null {
@@ -81,6 +85,10 @@ function drawOverlay(p: PieceProps) {
   // The veil is drawn in the card's turned group, under this upright layer, so a veiled card's tokens and marks are faded
   // here instead; the option pill stays bright.
   const veiled = p.dimmed;
+  // A loot card's band keeps its right end for the sphere glyph (a card with no picture) and the owner chip, so its name stops short of them.
+  const glyph = slot.loot === true && p.image == null && sphereIcon(p.sphere) != null ? 16 * s : 0;
+  const chip = slot.loot === true && p.stripChip ? fonts.small.getTextWidth(p.stripChip) + 9 * s : 0;
+  const loot = { glyph, clear: glyph + chip };
   const stop = footStopOf(slot, info, p.optionMark, s, p.underNameRows);
   // An upright card in a stacked area's covered band stands its effect column under the title and right of its resource token, so its name shows; `coveredStep` is the width the next card in its row leaves.
   const covered = coveredBand(slot.coveredFrom != null, slot.exhausted, slot.resources, s, slot.coveredStep ?? rect.w);
@@ -95,12 +103,12 @@ function drawOverlay(p: PieceProps) {
         {info?.fire ? <FireMarkView rect={rect} mark={info.fire} fonts={fonts} images={tokens} t={t} s={s} /> : null}
         {info?.side?.loses ? <FireMarkView rect={rect} mark={info.side.loses} fonts={fonts} images={tokens} t={t} s={s} /> : null}
         {info?.side?.current ? <CurrentQuestMark rect={rect} clear={badgeReach(info.effects, fonts, s, rect.h, stop, rect.w, covered, p.titleRows)} fonts={fonts} t={t} s={s} /> : null}
-        {info?.determined && FOOT_WORDS.has(info.determined.word) ? <BlankMarkView rect={rect} word={info.determined.word} lifted={info.under != null || info.seat != null || info.engagement != null || info.combat != null || info.fire != null || info.loss != null || info.questPoints != null} fonts={fonts} t={t} s={s} /> : null}
-        {info?.determined && !FOOT_WORDS.has(info.determined.word) ? <DeterminedMarkView rect={rect} word={info.determined.word} clear={badgeReach(info.effects, fonts, s, rect.h, stop, rect.w, covered, p.titleRows)} fonts={fonts} t={t} s={s} /> : null}
+        {info?.determined && isFootWord(info.determined.word) ? <BlankMarkView rect={rect} word={info.determined.word} lifted={info.under != null || info.seat != null || info.engagement != null || info.combat != null || info.fire != null || info.loss != null || info.questPoints != null} fonts={fonts} t={t} s={s} /> : null}
+        {info?.determined && !isFootWord(info.determined.word) ? <DeterminedMarkView rect={rect} word={info.determined.word} clear={badgeReach(info.effects, fonts, s, rect.h, stop, rect.w, covered, p.titleRows)} fonts={fonts} t={t} s={s} /> : null}
         {info?.seat ? <SeatChipView rect={rect} text={info.seat.chip} lifted={info.engagement != null} fonts={fonts} t={t} s={s} /> : null}
         {info?.loss ? <ShipLossView rect={rect} mark={info.loss} fonts={fonts} t={t} s={s} /> : null}
         {info?.place ? <PlaceMarkView rect={rect} mark={info.place} t={t} s={s} /> : null}
-        {info?.under ? <UnderMarkView rect={underRect(rect, slot.zone === "hand", s)} mark={info.under} sideways={slot.exhausted} strip={wearsFootNumber(info, slot.resources)} nameRows={p.underNameRows} fonts={fonts} t={t} s={s} /> : null}
+        {info?.under ? <UnderMarkView rect={underRect(rect, slot.zone === "hand", s)} mark={info.under} sideways={slot.exhausted} strip={underLifted(info, slot.resources)} nameRows={p.underNameRows} fonts={fonts} t={t} s={s} /> : null}
         {info?.delayed ? <DelayedMark rect={rect} t={t} s={s} /> : null}
         {p.stageMarks ? <StageMarks rect={rect} pill={p.stageMarks.pill} apart={p.stageMarks.apart} fonts={fonts} t={t} s={s} /> : null}
         <Tokens slot={slot} rect={rect} images={tokens} fonts={fonts} t={t} s={s} ring={slot.resources > 0 ? sphereRing(p.sphere, t) : null} contrast={contrast} progressInStrip={progressInStrip(slot.progress, info?.questPoints ?? null)} />
@@ -108,8 +116,9 @@ function drawOverlay(p: PieceProps) {
         {slot.kind === "card" && slot.faceDown && slot.held ? <HeldMark rect={rect} icon="hero" t={t} s={s} /> : null}
         {slot.kind === "card" && slot.faceDown && slot.dead ? <HeldMark rect={rect} icon="threat" t={t} s={s} /> : null}
         {slot.stack != null ? <StackMark slot={slot} fonts={fonts} t={t} s={s} /> : null}
-        {slot.kind === "attachment" && !slot.faceDown ? <BandName slot={slot} name={p.name} fonts={fonts} t={t} s={s} /> : null}
-        {p.stripChip ? <SeatChipView rect={rect} text={p.stripChip} lifted={false} fonts={fonts} t={t} s={s} /> : null}
+        {slot.kind === "attachment" && !slot.faceDown ? <BandName slot={slot} name={p.name} clear={loot.clear} fonts={fonts} t={t} s={s} /> : null}
+        {p.stripChip && slot.loot === true ? <BandChip slot={slot} text={p.stripChip} right={loot.glyph + (slot.stack != null ? COUNT_ROOM * s : 0)} fonts={fonts} t={t} s={s} /> : null}
+        {p.stripChip && slot.loot !== true ? <SeatChipView rect={rect} text={p.stripChip} lifted={false} fonts={fonts} t={t} s={s} /> : null}
       </Group>
       {slot.success != null && slot.success > 0 ? <SuccessMedallion slot={slot} fonts={fonts} t={t} s={s} /> : null}
       {slot.kind === "card" ? <PickRing rect={rect} picked={p.picked} share={p.share} dimmed={veiled} fonts={fonts} t={t} s={s} /> : null}

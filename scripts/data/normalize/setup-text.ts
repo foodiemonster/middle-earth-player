@@ -175,6 +175,8 @@ export type SetupStep =
   | "buildRavenDeck" // The Antlered Crown, "Create the Raven deck (see insert) and set it next to the quest deck": `codes` the enemies of Dunland Warriors and Dunland Raiders (rm.raven-deck)
   | "eachPlayerChoosesRavenEnemy" // The Antlered Crown, "Each player chooses 1 different enemy from the Raven deck and adds it to the staging area"
   | "shuffleRavenDeck" // The Antlered Crown, "Shuffle the encounter deck and Raven deck"
+  // Oaths of the Rohirrim (scripts/data/normalize/setup-oaths-of-the-rohirrim.ts).
+  | "eachPlayerAddsEnemy" // Ambush at Erelas, "Each player searches the encounter deck for a different enemy and adds it to the staging area"
   // The Haradrim cycle (scripts/data/normalize/setup-haradrim.ts).
   | "putCopyEngagedEachPlayer" // Escape from Umbar, "Each player adds 1 different location ... and puts 1 copy of Umbar Sentry into play engaged with him": `codes` the enemy, `count` the copies
   | "setTemperature" // Desert Crossing, "Place the heat tracker next to the quest deck and set the temperature to 10": `count` the temperature (hrd.heat-tracker)
@@ -394,10 +396,10 @@ export function parseSetup(text: string, names: NameIndex, set: (name: string) =
   const clauses: SetupClause[] = [];
   const unread: string[] = [];
   const searches: { sentence: string; codes: string[] }[] = [];
-  for (const raw of sentencesOf(text.replace(/^Setup:\s*/i, ""))) {
-    const sentence = raw.replace(/\.$/, "");
+  const sentences = sentencesOf(text.replace(/^Setup:\s*/i, "")).map((raw) => raw.replace(/\.$/, ""));
+  for (const [index, sentence] of sentences.entries()) {
     let match: RegExpExecArray | null;
-    const campaignStep = readDreamChaser(sentence, names) ?? readEredMithrin(sentence, names, clauses) ?? readAngmarAwakened(sentence, names, clauses) ?? readTwoTowers(sentence, names) ?? readReturnOfTheKing(sentence, names) ?? readCycles(sentence, names, clauses);
+    const campaignStep = readDreamChaser(sentence, names) ?? readEredMithrin(sentence, names, clauses) ?? readAngmarAwakened(sentence, names, clauses) ?? readTwoTowers(sentence, names) ?? readReturnOfTheKing(sentence, names) ?? readCycles(sentence, names, clauses, sentences.slice(index + 1));
     if (campaignStep) {
       clauses.push(...campaignStep);
     } else if ((match = /^Set (all copies of |each copy of )?(.+?) aside,? out of play$/i.exec(sentence))) {

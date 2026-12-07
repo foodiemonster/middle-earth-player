@@ -1,0 +1,71 @@
+// The vocabulary A Long-extended Party's Children of Eorl adds to effect records (docs/scenarios/oaths-of-the-rohirrim.md, Vocabulary): the keywords Looter X and Vast, which the engine resolves from the printed keyword
+// (src/rules/families/eorl), the three verbs those keywords run, and the loot piles the scenario Ambush at Erelas reads (alep.loot-piles). Rules: alep.looter-x, alep.loot-piles, alep.vast.
+import { z } from "zod";
+
+import type { CatalogFamily } from "../family-manifest.ts";
+import { positiveAmountSchema, cardRefSchema } from "../effect-schema-amount.ts";
+import { when } from "../effect-schema-conditions.ts";
+
+const VERBS = [
+  // Looter X (alep.looter-x): "After you engage an enemy with the looter keyword, place a random card from your hand and the top X cards of your deck into that enemy's loot pile." The frame's source is the enemy, its actor the player it engaged.
+  z.strictObject({ verb: z.literal("ResolveLooter") }),
+  // Vast Travel (alep.vast): "Each player must either exhaust a Mount attachment or a hero they control." The player picks one ready card of the two kinds; the first Travel cost of a vast location runs it for each player.
+  z.strictObject({ verb: z.literal("ExhaustMountOrHero") }),
+  // Vast Response (alep.vast): `amount` progress goes on a vast location in play the first player chooses (the only one without a choice), one for each Mount attachment the players control.
+  z.strictObject({ verb: z.literal("PlaceVastProgress"), amount: z.number().int().positive() }),
+  // Adds cards to the loot pile of the card `to` names (the source by default; alep.loot-piles). `deckTop`: the top `amount` cards (1 by default) of the actor's deck, fewer from a short deck; in a Shadow line the actor is the defending player. `subject`: the card the event is
+  // about, an ally in play (it leaves play first, its attachments discarded) or in its owner's discard pile. `picked`: the last picked card, in play or in a hand, discard pile or loot pile. A card put there is faceup, in no one's control, and keeps its owner (the seat it came from).
+  z.strictObject({ verb: z.literal("AddToLootPile"), from: z.enum(["deckTop", "subject", "picked"]), to: cardRefSchema.optional(), amount: positiveAmountSchema.optional(), ...when }),
+  // Moves loot pile cards to their owners (alep.loot-piles; the owner is the seat the card came from, whoever the holder engaged): `hand` or `discard`. `which: picked` is the last picked pile card, `pile` every card in the pile of the card `of` names (the source by default).
+  z.strictObject({ verb: z.literal("MoveLoot"), to: z.enum(["hand", "discard"]), which: z.enum(["picked", "pile"]), of: cardRefSchema.optional(), ...when }),
+  // The owner of the last picked pile card chooses: discard it, or play it for no cost (300087:B:2). The card goes to its owner's discard pile first, so a card that cannot be played stays discarded; a card played has its printed text again.
+  z.strictObject({ verb: z.literal("PlayFromLoot"), ...when }),
+  // 300028:A:1: each character, any player's, with more than 1 remaining hit point takes `amount` damage; each character not damaged this way is exhausted (the set is fixed before any damage).
+  z.strictObject({ verb: z.literal("DamageOrExhaustEach"), amount: z.number().int().positive(), ...when }),
+  // 300087:B:1: the enemy the answered event is about, in the staging area, makes engagement checks at once: each player from the first, whose threat reaches its engagement cost engages it (the check of an ambush enemy, dwd.ambush).
+  z.strictObject({ verb: z.literal("CheckSubjectEngagement"), ...when }),
+  // The beacon of The Battle for the Beacon (docs/scenarios/oaths-of-the-rohirrim/the-battle-for-the-beacon.md, Beacon). "Deal X damage to Erelas Beacon" (300059:A:1, 300061:A:1 and the cards that print it): damage on the objective Erelas Beacon in play as an encounter card's effect places it; with it out of play nothing happens. It has no printed hit points, so it is never destroyed: its Responses hear `damaged`, and a constant LoseGame reads its damage.
+  z.strictObject({ verb: z.literal("DamageBeacon"), amount: positiveAmountSchema, ...when }),
+  // The double-sided side quest 300070 in play (nothing happens with it out of play). `placeProgress`: "Place progress on Defend the Beacon (bypassing the active location) until it has X progress on it" (300089:A:1): `amount` progress goes on it as one placement, up to what its
+  // `progressCeiling` leaves. `flip`: "Remove all progress from Defend the Beacon and flip it over" (300090:A:1): it shows its other side where it lies, with no progress left, and the flip is announced as FlipCard's is.
+  z.strictObject({ verb: z.literal("BeaconQuest"), action: z.enum(["placeProgress", "flip"]), amount: positiveAmountSchema.optional(), ...when }),
+  // "Choose a random player. Wild Ravager engages that player" (300034:A:1): the source enemy engages a living seat the game's seed chooses, with no engagement check; one engaged with another player moves to that player.
+  z.strictObject({ verb: z.literal("EngageRandomPlayer"), ...when }),
+  // "The next enemy engaged this round cannot take damage until the end of the round and returns to the staging area after it attacks this round" (300037:A:2): the table keeps a mark (`nextEngagedMarked`) until the end of the round; the next engagement, by any means, spends it and gives that enemy `cannotTakeDamage` and `returnsAfterAttack`.
+  z.strictObject({ verb: z.literal("MarkNextEngaged"), ...when }),
+  // "Discard 1 random card from your hand. Then, discard each other copy of that card that is in your hand or under your control" (300033:A:1): after DiscardRandomFromHand with `remember`, every other card with the title of the discarded card in the actor's hand or in play under their control is discarded.
+  z.strictObject({ verb: z.literal("DiscardHeldCopies"), ...when }),
+] as const;
+
+// Heard by the Forced effect of a card that waits for Looter X: the engine resolved the keyword of the enemy, which is the event's subject; the seat is the player it engaged (a Looter enemy only).
+// `mountLost`: a player lost control of a Mount objective (its host left play, or it was attached to an enemy as a guarded objective); the seat is that player, the subject the Mount (300080:A:2).
+const TRIGGERS = ["lootResolved", "mountLost"] as const;
+
+const FLAGS = [
+  // On the objective Erelas Beacon (300059:A:2): the card the beacon's verbs and the loss check find, so the core names no card code (eorl/beacon-held.ts).
+  "beaconObjective",
+  // On the table, set by the constants of the side quest 300070 for the side it shows (300070:A:1, 300070:B:1): "the Dunlendings control the beacon" (Reclaim the Beacon) or "the players control the beacon" (Defend the Beacon). Read by `flag` conditions on the cards that name who controls it.
+  "dunlendingsControlBeacon",
+  "playersControlBeacon",
+  // On a card (the side quest): "Cannot have more than X progress" (300070:A:2, 300070:B:2): the amount is X; progress that passes it is not placed (progressRoom, families/south/locations.ts, through eorl/beacon.ts ceilingRoom).
+  "progressCeiling",
+  // On the table until the end of the round: the next enemy engaged takes `cannotTakeDamage` and `returnsAfterAttack` (300037:A:2; eorl/engage.ts).
+  "nextEngagedMarked",
+  // On an enemy until the end of the round: after the attack it makes next, it returns to the staging area (300037:A:2; eorl/engage.ts, heard at `attackResolved`).
+  "returnsAfterAttack",
+  // On the table, while Narrow Stair is in play (300066:A:1) or the active location (300066:A:2): each player may declare 1 attacker, or defend 1 attack, each phase. `attackerDeclaredThisPhase` and `defenseDeclaredThisPhase` are the counts on a seat until the end of the phase (eorl/limits.ts).
+  "oneAttackPerPhase",
+  "oneDefensePerPhase",
+  "attackerDeclaredThisPhase",
+  "defenseDeclaredThisPhase",
+  // The Mount objectives of The Horse Lord's Ire (docs/scenarios/oaths-of-the-rohirrim/the-horse-lords-ire.md, Mount objectives). On the table, a constant of Stolen Steeds (300071:A:1): the settle sweep claims each Mount objective that lies in the staging area with no guard for the first player (eorl/mount-claim.ts).
+  // On an enemy in the staging area, a constant of Pommel-pouncer (300079:A:1): it takes the next unclaimed Mount as its guarded objective. On a Mount objective: the seat + 1 that holds it, kept by the sweep so it can announce `mountLost` (eorl/mount-held.ts).
+  "claimsMounts",
+  "takesUnclaimedMount",
+  "mountHeldBy",
+  // On a card (300041:A:1): its combat damage is barred while fewer characters than the amount attack it (eorl/attackers.ts). On the table while the Horse Thieves' Hovel or the Horse Lord's Lodge is in play (300081:A:1): the players must travel to a non-vast location (eorl/vast-reads.ts).
+  "needsAttackers",
+  "mustTravelNonVast",
+] as const;
+
+export const manifest = { name: "eorl", verbs: VERBS, triggers: TRIGGERS, flags: FLAGS } as const satisfies CatalogFamily;

@@ -11,7 +11,10 @@ import type { TypeGroup } from "./group-types.ts";
 import { isScenarioRow } from "./scenario-tree.ts";
 
 describe("the group cache", () => {
-  const catalog = drizzle(new Database(temporaryCatalog(), { readonly: true }));
+  const database = new Database(temporaryCatalog(), { readonly: true });
+  const catalog = drizzle(database);
+  // The Encounter cards view is official only: the rows hold no card with an origin.
+  const fanMadeCodes = new Set((database.prepare("select code from cards where origin is not null").all() as { code: string }[]).map((row) => row.code));
   const data = groupDataOf(catalog);
 
   it("reads once per catalog handle and holds no deck-legal card", () => {
@@ -19,6 +22,11 @@ describe("the group cache", () => {
     expect(data.scenario()).toBe(data.scenario());
     expect(data.rows.length).toBeGreaterThan(1500);
     expect(data.rows.some((row) => row.typeCode === "hero" && row.packCode !== "MotKA")).toBe(false);
+  });
+
+  it("holds no fan-made card", () => {
+    expect(fanMadeCodes.size).toBeGreaterThan(0);
+    expect(data.rows.filter((row) => fanMadeCodes.has(row.code))).toEqual([]);
   });
 
   it("lists every card in exactly one place", () => {

@@ -18,7 +18,15 @@ describe("campaignListQueries", () => {
     expect(campaignSql).toContain("playable");
     expect(campaignSql).toContain('"kind"');
     expect(campaignSql).toContain('"box"');
+    expect(campaignSql).toContain('"origin" is null');
     expect(campaignSql).toMatch(/order by "campaigns"\."position" asc/);
+  });
+
+  it("reads the fan-made side by origin, and the official side by none", () => {
+    const db = drizzle(new Database(":memory:"));
+    expect(campaignListQueries(db, "Fan-made").campaigns.toSQL().sql).toContain('"origin" is not null');
+    expect(campaignListQueries(db, "Official").campaigns.toSQL().sql).toContain('"origin" is null');
+    expect(campaignListQueries(db, "Fan-made").campaigns.toSQL().sql).not.toContain('"origin" is null');
   });
 });
 

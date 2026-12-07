@@ -8,6 +8,7 @@ import { DATA_DIR } from "./paths.ts";
 import { loadCampaign } from "./load-scenarios.ts";
 import { CAMPAIGNS, scenarioProductOf } from "./campaign-defs.ts";
 import { buildCampaignIndex } from "./normalize/campaigns.ts";
+import { publisherOfProduct, publisherProblems } from "./normalize/origin.ts";
 import { parseOverrides } from "./normalize/overrides.ts";
 import { hobScenarioIndexSchema } from "./sources/hallofbeorn.ts";
 
@@ -16,15 +17,16 @@ const index = campaignIndexSchema.parse(JSON.parse(readFileSync(path.join(DATA_D
 
 describe("data/campaigns/index.json", () => {
   it("lists the built campaigns playable and the later campaigns and cycles locked, with the scenario counts Hall of Beorn lists", () => {
-    expect(index.filter((entry) => entry.playable).map((entry) => entry.id)).toEqual(["fellowship-of-the-ring", "mirkwood-paths", "the-dark-of-mirkwood", "dream-chaser", "ered-mithrin", "angmar-awakened", "the-two-towers", "the-return-of-the-king", "shadows-of-mirkwood", "dwarrowdelf", "the-hobbit", "against-the-shadow", "the-ring-maker", "haradrim", "vengeance-of-mordor", "standalone-scenarios"]);
+    expect(index.filter((entry) => entry.playable).map((entry) => entry.id)).toEqual(["fellowship-of-the-ring", "mirkwood-paths", "the-dark-of-mirkwood", "dream-chaser", "ered-mithrin", "angmar-awakened", "the-two-towers", "the-return-of-the-king", "shadows-of-mirkwood", "dwarrowdelf", "the-hobbit", "against-the-shadow", "the-ring-maker", "haradrim", "vengeance-of-mordor", "oaths-of-the-rohirrim", "standalone-scenarios"]);
     expect(index.find((entry) => entry.id === "fellowship-of-the-ring")?.scenarioCount).toBe(loadCampaign().scenarios.length);
     // A campaign is playable once one of its scenarios is in PLAYABLE_SCENARIOS. The Return of the King is built (scripts/data/return-of-the-king.test.ts) and playable from its first scenario, its box named by no override. Angmar Awakened is built (scripts/data/angmar-awakened.test.ts) and playable from its first scenario. The other locked entries have no scenario files: the
     // campaigns played in Campaign Mode, under their RCO boxes, then the cycles: scenarios that are part of no campaign (data/overrides.json, campaigns).
     const locked = index.filter((entry) => !entry.playable).map((entry) => [entry.name, entry.kind, entry.scenarioCount]);
     // The Standalone scenarios cycle is built one scenario at a time and playable from its first (The Massing at Osgiliath): its count is the scenarios built.
+    // The fan-made Oaths of the Rohirrim cycle (A Long-extended Party's Children of Eorl) is listed playable once Ambush at Erelas is in PLAYABLE_SCENARIOS (its other two scenarios have no engine half).
     expect(locked).toEqual([]);
     // The Shadows of Mirkwood cycle is playable from its first scenario (The Hunt for Gollum), Dwarrowdelf from its first (Into the Pit), The Hobbit from a playable scenario, Against the Shadow from its first (Peril in Pelargir), The Ring-maker from its first (The Fords of Isen), Haradrim from its first (Escape from Umbar), Vengeance of Mordor from its first (The River Running) and the Standalone scenarios cycle from The Massing at Osgiliath; the other cycles are locked.
-    expect(index.filter((entry) => entry.playable && entry.kind !== "campaign").map((entry) => entry.id)).toEqual(["shadows-of-mirkwood", "dwarrowdelf", "the-hobbit", "against-the-shadow", "the-ring-maker", "haradrim", "vengeance-of-mordor", "standalone-scenarios"]);
+    expect(index.filter((entry) => entry.playable && entry.kind !== "campaign").map((entry) => entry.id)).toEqual(["shadows-of-mirkwood", "dwarrowdelf", "the-hobbit", "against-the-shadow", "the-ring-maker", "haradrim", "vengeance-of-mordor", "oaths-of-the-rohirrim", "standalone-scenarios"]);
     expect(index.filter((entry) => entry.kind === "cycle").every((entry) => entry.box === null)).toBe(true);
     // Every campaign is built, so none is locked.
     expect(index.filter((entry) => !entry.playable && entry.kind === "campaign")).toEqual([]);
@@ -45,6 +47,7 @@ describe("data/campaigns/index.json", () => {
       "cycle 2016-11-23 haradrim",
       "cycle 2018-06-14 ered-mithrin",
       "cycle 2019-08-02 vengeance-of-mordor",
+      "cycle 2021-03-22 oaths-of-the-rohirrim",
       "saga 2012-08-17 the-hobbit",
       "saga 2013-09-20 fellowship-of-the-ring",
       "saga 2015-04-23 the-two-towers",
@@ -61,8 +64,9 @@ describe("data/campaigns/index.json", () => {
     const listed = new Set([...CAMPAIGNS.flatMap((campaign) => campaign.products.map(scenarioProductOf)), ...overrides.campaigns.flatMap((campaign) => campaign.products)]);
     // The 2011 Core Set and the Two-Player Limited Edition Starter print the scenarios the Revised Core Set and The Dark of Mirkwood reprint.
     const reprinted = ["Core Set", "Two-Player Limited Edition Starter"];
-    // Fan-made: A Long-extended Party's packs (RingsDB names them "ALeP - ..."), then First Age with its Doom Mastered cycle and
-    // Legacy of Fëanor, which RingsDB lists no pack for. The roadmap takes them after the official content (guide/roadmap.md, Roadmap).
+    // Fan-made, not built yet: A Long-extended Party's packs (RingsDB names them "ALeP - ..."), then First Age with its Doom Mastered cycle and
+    // Legacy of Fëanor, which RingsDB lists no pack for. The roadmap takes them after the official content (guide/roadmap.md, Roadmap). A name leaves this
+    // list when its product is built, and the product then names its publisher (below).
     const fanMade = [
       "Children of Eorl", "The Aldburg Plot", "Fire on the Eastemnet", "The Gap of Rohan", "The Glittering Caves", "Mustering of the Rohirrim", "Blood in the Isen",
       "The Scouring of the Shire", "The Nine are Abroad", "The Siege of Erebor", "The Shire's Reckoning", "The Hobbit", "Strange News in Bree", "Fangs in the Dark",
@@ -74,7 +78,12 @@ describe("data/campaigns/index.json", () => {
     expect(unaccounted).toEqual([]);
     // Each name above is a product Hall of Beorn lists, so a rename upstream fails here rather than hiding a product.
     expect([...reprinted, ...fanMade, ...standaloneToBuild].filter((product) => !products.has(product) && !titles.has(product))).toEqual([]);
-    expect([...reprinted, ...fanMade, ...standaloneToBuild].filter((product) => listed.has(product))).toEqual([]);
+    expect([...reprinted, ...standaloneToBuild].filter((product) => listed.has(product))).toEqual([]);
+    // A fan-made name is either not built, or built as a product that names its publisher (ProductDef.publisher); no official product is listed here.
+    expect(fanMade.filter((product) => listed.has(product) && publisherOfProduct(product) === undefined)).toEqual([]);
+    // The campaign index carries an origin on exactly the campaigns whose definition names a publisher (an official campaign has none), and the definitions agree with their products.
+    expect(campaignIndexSchema.parse(JSON.parse(readFileSync(path.join(DATA_DIR, "campaigns", "index.json"), "utf8"))).map((entry) => [entry.id, entry.origin?.publisher]).filter(([, publisher]) => publisher !== undefined)).toEqual(CAMPAIGNS.filter((def) => def.publisher !== undefined).map((def) => [def.id, def.publisher]));
+    expect(publisherProblems(CAMPAIGNS)).toEqual([]);
   });
 
   it("lists The Two Towers, built from six scenario files, as a playable campaign of six scenarios after Ered Mithrin", () => {

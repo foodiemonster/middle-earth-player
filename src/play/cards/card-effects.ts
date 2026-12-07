@@ -21,9 +21,12 @@ import { ILL_TIDINGS_MARK } from "../words/scenarios/ring-maker/fords-table.ts";
 import { ringMakerHeldMark } from "./ring-maker/held-mark.ts";
 import { heldInHand } from "../../rules/families/ring-maker/hand.ts";
 import { lootDeckWords, lootGuardWords } from "../words/loot.ts";
+import { lootChip, lootMark as erelasLootMark } from "../readouts/eorl/erelas.ts";
 import { lootUnder } from "../../rules/families/sidequests/loot.ts";
 import { alleywayMark, championMark, seizeMark } from "../readouts/haradrim/umbar.ts";
 import { heldSeatChip } from "../readouts/haradrim/captured.ts";
+import { surpriseMark } from "../readouts/eorl/beacon.ts";
+import { attackersMark } from "../readouts/eorl/mounts.ts";
 import { valeShieldMark } from "../readouts/against-the-shadow/vale.ts";
 import { stagedSeatChip } from "../readouts/haradrim/staged.ts";
 import { consideredChip, guardedChip } from "../readouts/haradrim/serpent.ts";
@@ -337,17 +340,17 @@ function numbersOnSlot(game: ScenarioState, ctx: ReduceContext, cardId: string, 
     engagement: cost != null ? { cost, engages: engagesAt(game, ctx).get(cardId) === seat } : null,
     delayed: game.delayed.some((entry) => actsOn(entry, cardId)),
     // The cards underneath The Havens Burn against the number that loses (11038:A:2); `loses` when one more card does.
-    under: card != null && inPlay(card.zone) ? (underMark(burnTally(game, cardId, ctx)) ?? heldMark(game, ctx, cardId) ?? lootMark(game, ctx, cardId) ?? poisonMark(game, ctx, cardId) ?? deepsMark(game, cardId) ?? nurnMark(game, ctx, cardId)) : handHeldMark(game, cardId),
+    under: card != null && inPlay(card.zone) ? (underMark(burnTally(game, cardId, ctx)) ?? heldMark(game, ctx, cardId) ?? lootMark(game, ctx, cardId) ?? erelasLootMark(game, cardId) ?? poisonMark(game, ctx, cardId) ?? deepsMark(game, cardId) ?? nurnMark(game, ctx, cardId)) : handHeldMark(game, cardId),
     // An Aflame location in play: its damage against the value that destroys it.
     fire: card != null && inPlay(card.zone) ? fireMark(aflameTally(game, cardId, ctx)) : null,
     // A Ship location while the stage that loses at a total Threat of 9 is in play: its Threat against that total (12041:B:2).
     loss: card != null && inPlay(card.zone) ? (shipLoss(game, ctx, cardId) ?? seizeMark(game, ctx, cardId)) : null,
     place: card?.zone === "staging" ? stagingPlace(game, cardId) : null,
     side: sideQuestMark(game, ctx, cardId),
-    determined: determinedMark(game, ctx, cardId) ?? championMark(game, ctx, cardId) ?? valeShieldMark(game, cardId) ?? blankMark(game, ctx, cardId),
+    determined: determinedMark(game, ctx, cardId) ?? championMark(game, ctx, cardId) ?? valeShieldMark(game, cardId) ?? surpriseMark(game, cardId) ?? attackersMark(game, cardId) ?? blankMark(game, ctx, cardId),
     dead: deadSpeech(game, ctx.cards, cardId),
     combat: card != null ? combatNumber(game, ctx, card) : null,
-    seat: stagedSeatChip(game, cardId) ?? heldSeatChip(game, cardId) ?? consideredChip(game, cardId) ?? guardedChip(game, ctx, cardId, (id) => printedOf(ctx.cards, game.cards[id]?.code ?? "").name),
+    seat: stagedSeatChip(game, cardId) ?? heldSeatChip(game, cardId) ?? lootChip(game, cardId) ?? consideredChip(game, cardId) ?? guardedChip(game, ctx, cardId, (id) => printedOf(ctx.cards, game.cards[id]?.code ?? "").name),
   };
 }
 
@@ -377,7 +380,7 @@ function stagingPlace(game: ScenarioState, cardId: string): PlaceMark | null {
 }
 
 /** The pill on The Havens Burn: "2/5" (cards under it against the number that loses), threat red when the next card placed under it loses the game; `speech` is "2 under, lose at 5". `clearName`: on a card turned sideways the pill stands at its far end, clear of the name (a character with poison). `belowName`: a counted pill on a card with nothing else at its foot stays below the last line of the name (a location with cards under it). `short`: the words drawn when `text` does not fit the card (a Camp's Warden name alone); the speech stays whole. */
-export type UnderMark = { text: string; loses: boolean; speech: string; count?: number; countText?: string; clearName?: true; belowName?: true; short?: string };
+export type UnderMark = { text: string; loses: boolean; speech: string; loot?: true; count?: number; countText?: string; clearName?: true; belowName?: true; short?: string };
 
 function underMark(tally: { count: number; limit: number } | null): UnderMark | null {
   return tally ? burnMark(tally) : null;

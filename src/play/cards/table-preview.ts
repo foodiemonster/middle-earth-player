@@ -1,9 +1,11 @@
 // What a long press on a table card shows (card-preview.tsx): the card, the cards attached to it and its face-up shadow cards,
 // each with the effects on it now, opened on the card that was pressed. Pure: the screen hands over how a code is pictured.
 import { stormHidden } from "../readouts/mordor/nurn-cards.ts";
+import { erelasStageLines, lootRole as erelasLootRole } from "../readouts/eorl/erelas.ts";
 import { umbarDetail, underAlleywayRole } from "../readouts/haradrim/umbar.ts";
 import { capturedRole } from "../readouts/haradrim/captured.ts";
 import { guardedRole } from "../readouts/haradrim/staged.ts";
+import { STAGE_2 } from "../../rules/families/eorl/beacon.ts";
 import { stageSeat, viewOf } from "../../rules/families/breaking/areas.ts";
 import { isLostIsland } from "../../rules/families/uncharted/pick.ts";
 import type { ReduceContext, ScenarioState } from "../../rules/engine/reduce.ts";
@@ -84,7 +86,7 @@ export function questTitle(whole: ScenarioState, ctx: ReduceContext, cardId: str
   const forest = forestScore(game, ctx);
   // Stages 1 and 2 of The Steward's Fear have no quest points either: their tokens against the 4 that advance them follow (06011:B:3, 06012:B:3).
   const own = amonDinWin(game) ?? osgiliathWin(game, ctx, stage.code) ?? valeWin(game, ctx) ?? (objective ? (TIMING_WORD.test(objective) ? objective : `To win: ${objective}`) : forest ? forestStageWords(forest) : "No quest points");
-  const lines = [own, ...stewardsFearStageLines(game, ctx, stage.code), ...amonDinStageLines(game, stage.code), ...osgiliathStageLines(game, stage.code), ...valeStageLines(game, ctx, stage.code), ...crownStageLines(game, stage.code)].join(". ");
+  const lines = [own, ...stewardsFearStageLines(game, ctx, stage.code), ...amonDinStageLines(game, stage.code), ...osgiliathStageLines(game, stage.code), ...valeStageLines(game, ctx, stage.code), ...crownStageLines(game, stage.code), ...erelasStageLines(game, ctx, cardId)].join(". ");
   return { title: name, detail: near ? `${near} ${lines}` : lines };
 }
 
@@ -94,7 +96,8 @@ export function hostedRole(printed: { type: string; typeName: string }): string 
 }
 
 // The resource tokens on a time stage and on a Guardian of The Three Trials are their time counters (rm.time-x), so the sheet says "3 time counters".
-const timeUnit = (code: string): string | undefined => (FORDS_STAGES.includes(code) || GUARDIANS.includes(code) || isTimeLocation(code) ? "time counter" : undefined);
+// Hold the Hilltop (The Battle for the Beacon) is a Time 3 stage as well.
+const timeUnit = (code: string): string | undefined => (FORDS_STAGES.includes(code) || GUARDIANS.includes(code) || isTimeLocation(code) || code === STAGE_2 ? "time counter" : undefined);
 
 /**
  * What lies on the card now, one phrase a counter: its damage, progress and resource tokens, and whether it is exhausted or committed to the
@@ -176,7 +179,7 @@ export function previewCards(
     if (earlier.includes(id)) return [earlierStage(game, ctx, id, describe)];
     // The loot a location guards is under it, out of play, and still its player's (22024:B:2).
     const loot = game.lootDecks != null && card.zone === "under" && card.controller != null;
-    const role = index === 0 ? null : card.zone === "shadow" ? "Shadow card" : loot ? LOOT_ROLE : (underAlleywayRole(game, id) ?? guardedRole(game, id) ?? capturedRole(game, id) ?? (card.host ? hostedRole(printedOf(ctx.cards, card.code)) : null));
+    const role = index === 0 ? null : card.zone === "shadow" ? "Shadow card" : loot ? LOOT_ROLE : (underAlleywayRole(game, id) ?? erelasLootRole(game, id, cardName) ?? guardedRole(game, id) ?? capturedRole(game, id) ?? (card.host ? hostedRole(printedOf(ctx.cards, card.code)) : null));
     // The effects on it, then what a delayed effect will do to it (Sneak Attack's return); for the pressed hand card, why it
     // does not glow.
     const effects = [...effectLines(game, ctx, id, cardName), ...delayedLines(game, id, cardName)];
